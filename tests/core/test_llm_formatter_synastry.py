@@ -1,40 +1,40 @@
 """Tests for llm_formatter synastry formatting with relationship score."""
 
-from app.core.llm_formatter import _score_to_percentage, format_synastry
+from app.core.llm_formatter import format_synastry, score_to_percentage
 
 
 class TestScoreToPercentage:
-    """Tests for _score_to_percentage using the Kerykeion sqrt curve."""
+    """Tests for score_to_percentage using the Kerykeion sqrt curve."""
 
     def test_score_0_maps_to_0_percent(self):
         """Score 0 maps to 0%."""
-        assert _score_to_percentage(0) == 0
+        assert score_to_percentage(0) == 0
 
     def test_score_15_maps_to_50_percent(self):
         """Score 15 maps to 71% (sqrt curve)."""
-        assert _score_to_percentage(15) == 71
+        assert score_to_percentage(15) == 71
 
     def test_score_30_maps_to_100_percent(self):
         """Score 30 maps to 100% (sqrt curve)."""
-        assert _score_to_percentage(30) == 100
+        assert score_to_percentage(30) == 100
 
     def test_score_above_30_caps_at_100_percent(self):
         """Score above 30 caps at 100% (sqrt curve)."""
-        assert _score_to_percentage(35) == 100
-        assert _score_to_percentage(50) == 100
+        assert score_to_percentage(35) == 100
+        assert score_to_percentage(50) == 100
 
     def test_negative_score_caps_at_0_percent(self):
         """Negative scores cap at 0%."""
-        assert _score_to_percentage(-5) == 0
-        assert _score_to_percentage(-20) == 0
+        assert score_to_percentage(-5) == 0
+        assert score_to_percentage(-20) == 0
 
     def test_score_24_maps_to_80_percent(self):
         """Score 24 maps to 89% (sqrt curve)."""
-        assert _score_to_percentage(24) == 89
+        assert score_to_percentage(24) == 89
 
     def test_score_12_maps_to_40_percent(self):
         """Score 12 maps to 63% (sqrt curve)."""
-        assert _score_to_percentage(12) == 63
+        assert score_to_percentage(12) == 63
 
 
 class TestFormatSynastryWithScore:

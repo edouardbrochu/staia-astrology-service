@@ -5,7 +5,7 @@ from fastapi.responses import PlainTextResponse
 
 from app.infrastructure.compute_runtime import AstrologyComputeRuntime, get_compute_runtime
 from app.models.requests import ProfileRequest
-from app.models.responses import PlacementsResponse
+from app.models.responses import LookupProfileResult, PlacementsResponse
 
 router = APIRouter(prefix="/astrology", tags=["Astrology Profile"])
 
@@ -45,25 +45,26 @@ async def get_profile(
 @router.post(
     "/profile/lookup",
     status_code=status.HTTP_200_OK,
-    response_class=PlainTextResponse,
+    response_model=LookupProfileResult,
     summary="Get profile for tool lookups, excluding current sky positions",
-    description="Calculate natal chart and transit aspects to natal, excluding current sky positions (already in user's context). Use for tool calls on other people."
+    description="Calculate natal chart and transit aspects to natal, excluding current sky positions (already in user's context), as compact text plus wheel data for the app. Use for tool calls on other people."
 )
 async def get_lookup_profile(
     request: ProfileRequest,
     compute_runtime: AstrologyComputeRuntime = Depends(get_compute_runtime),
-) -> str:
+) -> LookupProfileResult:
     """
     Get astrological profile for tool lookups (e.g., relationship profiles).
 
     Unlike /profile, excludes CURRENT TRANSITS section (where planets are today)
     since the user's context already contains current sky positions.
     """
-    return await compute_runtime.run(
-        "lookup_profile_compact",
+    result = await compute_runtime.run(
+        "lookup_profile",
         request.model_dump(mode="json"),
         route_name="/api/v1/astrology/profile/lookup",
     )
+    return LookupProfileResult.model_validate(result)
 
 
 # Called by: backend/app/infrastructure/repositories/http_astrology_repository.py

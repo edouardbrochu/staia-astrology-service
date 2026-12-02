@@ -96,13 +96,13 @@ class TestRelationshipServiceRelationshipScore:
 
         assert result["chart_system"]["id"] == "western_tropical_placidus"
 
-    def test_analyze_synastry_compact_starts_with_chart_system_header(
+    def test_synastry_tool_result_text_starts_with_chart_system_header(
         self, service: RelationshipService, person1_data: BirthData, person2_data: BirthData
     ):
-        """Compact synastry output declares the chart system first."""
-        result = service.analyze_synastry_compact(person1_data, person2_data)
+        """Compact synastry text declares the chart system first."""
+        result = service.synastry_tool_result(person1_data, person2_data)
 
-        assert result.startswith("CHART_SYSTEM: western_tropical_placidus")
+        assert result["text"].startswith("CHART_SYSTEM: western_tropical_placidus")
 
 
 class TestRelationshipServiceComposite:
@@ -142,19 +142,19 @@ class TestRelationshipServiceComposite:
     def test_composite_sun_is_the_midpoint_of_both_suns(
         self, service: RelationshipService, person1_date, person2_date, composite_sun
     ):
-        text = service.analyze_composite_compact(
+        text = service.composite_tool_result(
             self._noon_in_london(*person1_date),
             self._noon_in_london(*person2_date),
-        )
+        )["text"]
 
         sun_line = next(line for line in text.splitlines() if line.startswith("Sun in "))
         assert sun_line.startswith(composite_sun)
 
     def test_composite_compact_is_a_full_chart(self, service: RelationshipService):
-        text = service.analyze_composite_compact(
+        text = service.composite_tool_result(
             self._noon_in_london(1990, 3, 30),
             self._noon_in_london(1991, 5, 30),
-        )
+        )["text"]
 
         lines = text.splitlines()
         assert lines[0] == "CHART_SYSTEM: western_tropical_placidus"

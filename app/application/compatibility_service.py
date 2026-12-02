@@ -1,12 +1,13 @@
 """Relationship application service - orchestrates synastry and composite calculations."""
 
+from app.application.chart_payloads import composite_wheel_chart, synastry_threads_chart
 from app.application.unknown_birth_data_policy import (
-    format_safe_partial_composite_chart,
     has_unknown_birth_data,
     prepend_note_after_chart_system,
+    safe_partial_composite_result,
     synastry_caution_note,
 )
-from app.core.llm_formatter import format_composite_chart, format_synastry
+from app.core.llm_formatter import format_composite_chart, format_synastry, score_to_percentage
 from app.domain.models import BirthData
 from app.domain.ports import IAstrologyProvider
 
@@ -62,14 +63,14 @@ class RelationshipService:
             "relationship_score": relationship_score,
         }
 
-    def analyze_synastry_compact(
+    def synastry_tool_result(
         self,
         person1_data: BirthData,
         person2_data: BirthData,
         *,
         person1_label: str | None = None,
         person2_label: str | None = None,
-    ) -> str:
+    ) -> dict:
         """
         Analyze synastry with LLM-optimized compact output.
 
@@ -78,32 +79,37 @@ class RelationshipService:
             person2_data: Second person's birth information
 
         Returns:
-            Compact text format optimized for LLM consumption (~80% token reduction)
+            {"text": compact text for the model, "chart": score and cross-chart aspects
+            for the app}
         """
         synastry_data = self.analyze_synastry(person1_data, person2_data)
         text = format_synastry(synastry_data)
         affected = _affected_people(person1_data, person1_label, person2_data, person2_label)
-        if not affected:
-            return text
-        return prepend_note_after_chart_system(text, synastry_caution_note(affected))
+        if affected:
+            text = prepend_note_after_chart_system(text, synastry_caution_note(affected))
+        relationship_score = synastry_data["relationship_score"]
+        score = score_to_percentage(relationship_score["score_value"]) if relationship_score else None
+        return {"text": text, "chart": synastry_threads_chart(synastry_data, score)}
 
-    def analyze_composite_compact(
+    def composite_tool_result(
         self,
         person1_data: BirthData,
         person2_data: BirthData,
         *,
         person1_label: str | None = None,
         person2_label: str | None = None,
-    ) -> str:
+    ) -> dict:
         """
-        Calculate the midpoint composite chart with LLM-optimized compact output.
+        Calculate the midpoint composite chart: compact text for the model and the
+        wheel for the app.
 
         With unknown birth time or location for either person, only planets
-        whose composite sign is certain are returned, with a note.
+        whose composite sign is certain are in the text, with a note, and the app
+        gets a signs-only wheel.
         """
         affected = _affected_people(person1_data, person1_label, person2_data, person2_label)
         if affected:
-            return format_safe_partial_composite_chart(
+            return safe_partial_composite_result(
                 provider=self.provider,
                 person1_data=person1_data,
                 person2_data=person2_data,
@@ -112,7 +118,8 @@ class RelationshipService:
         chart1 = self.provider.calculate_natal_chart(person1_data)
         chart2 = self.provider.calculate_natal_chart(person2_data)
         composite = self.provider.calculate_composite(chart1, chart2)
-        return format_composite_chart(composite.model_dump())
+        composite_data = composite.model_dump()
+        return {"text": format_composite_chart(composite_data), "chart": composite_wheel_chart(composite_data)}
 
 
 def _affected_people(

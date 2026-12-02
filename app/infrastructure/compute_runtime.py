@@ -53,9 +53,9 @@ def _run_compute_task(task_name: str, payload: dict[str, Any], enqueued_at: floa
         if task_name == "profile_compact":
             request = ProfileRequest.model_validate(payload)
             result = _get_worker_services(request.chart_system)["profile"].generate_profile_compact(request, request.transit_date)
-        elif task_name == "lookup_profile_compact":
+        elif task_name == "lookup_profile":
             request = ProfileRequest.model_validate(payload)
-            result = _get_worker_services(request.chart_system)["profile"].generate_personal_profile_compact(
+            result = _get_worker_services(request.chart_system)["profile"].lookup_profile_tool_result(
                 request,
                 request.transit_date,
                 subject_label=request.subject_label,
@@ -63,25 +63,25 @@ def _run_compute_task(task_name: str, payload: dict[str, Any], enqueued_at: floa
         elif task_name == "placements":
             request = ProfileRequest.model_validate(payload)
             result = _get_worker_services(request.chart_system)["profile"].generate_placements(request).model_dump(mode="json")
-        elif task_name == "synastry_compact":
+        elif task_name == "synastry":
             request = RelationshipRequest.model_validate(payload)
-            result = _get_worker_services(request.chart_system)["relationship"].analyze_synastry_compact(
+            result = _get_worker_services(request.chart_system)["relationship"].synastry_tool_result(
                 request.person1,
                 request.person2,
                 person1_label=request.person1_label,
                 person2_label=request.person2_label,
             )
-        elif task_name == "composite_compact":
+        elif task_name == "composite":
             request = RelationshipRequest.model_validate(payload)
-            result = _get_worker_services(request.chart_system)["relationship"].analyze_composite_compact(
+            result = _get_worker_services(request.chart_system)["relationship"].composite_tool_result(
                 request.person1,
                 request.person2,
                 person1_label=request.person1_label,
                 person2_label=request.person2_label,
             )
-        elif task_name == "transit_period_compact":
+        elif task_name == "transit_period":
             request = TransitPeriodRequest.model_validate(payload)
-            result = _get_worker_services(request.chart_system)["transit_period"].generate_transit_period_compact(
+            result = _get_worker_services(request.chart_system)["transit_period"].transit_period_tool_result(
                 request,
                 request.start_date,
                 request.end_date,

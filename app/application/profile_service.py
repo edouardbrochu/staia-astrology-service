@@ -3,10 +3,10 @@
 from datetime import UTC, datetime
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from app.application.chart_payloads import natal_chart_payload
+from app.application.chart_payloads import natal_chart_payload, natal_wheel_chart
 from app.application.unknown_birth_data_policy import (
-    format_safe_partial_natal_chart,
     has_unknown_birth_data,
+    safe_partial_natal_result,
 )
 from app.core.llm_formatter import format_natal_chart, format_personal_profile
 from app.domain.models import BirthData
@@ -93,13 +93,13 @@ class ProfileService:
         profile_data = self.generate_profile(birth_data, transit_date)
         return format_natal_chart(profile_data)
 
-    def generate_personal_profile_compact(
+    def lookup_profile_tool_result(
         self,
         birth_data: BirthData,
         transit_date: datetime | None = None,
         *,
         subject_label: str | None = None,
-    ) -> str:
+    ) -> dict:
         """
         Generate person-specific profile, excluding current sky positions.
 
@@ -115,16 +115,21 @@ class ProfileService:
             transit_date: Date for transit calculation (defaults to now)
 
         Returns:
-            Compact text excluding current sky positions
+            {"text": compact text excluding current sky positions, "chart": wheel data
+            for the app}. Unknown birth data gets a signs-only chart: a full wheel
+            would show a guessed ascendant, houses and degrees.
         """
         if has_unknown_birth_data(birth_data):
-            return format_safe_partial_natal_chart(
+            return safe_partial_natal_result(
                 provider=self.provider,
                 birth_data=birth_data,
                 subject_label=subject_label,
             )
         profile_data = self.generate_profile(birth_data, transit_date)
-        return format_personal_profile(profile_data)
+        return {
+            "text": format_personal_profile(profile_data),
+            "chart": natal_wheel_chart(profile_data["natal_chart"], profile_data["aspects"]["natal"]),
+        }
 
     @staticmethod
     def _parse_house(house_value: str | int | None) -> int | None:

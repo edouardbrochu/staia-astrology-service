@@ -2,7 +2,7 @@
 
 from datetime import date
 
-from app.application.chart_payloads import llm_natal_chart_payload
+from app.application.chart_payloads import llm_natal_chart_payload, transit_streaks_chart
 from app.application.unknown_birth_data_policy import (
     has_unknown_birth_data,
     prepend_note_after_chart_system,
@@ -93,14 +93,14 @@ class TransitPeriodService:
             "aspect_count": len(aspects_data)
         }
 
-    def generate_transit_period_compact(
+    def transit_period_tool_result(
         self,
         birth_data: BirthData,
         start_date: str,
         end_date: str,
         *,
         subject_label: str | None = None,
-    ) -> str:
+    ) -> dict:
         """
         Generate LLM-optimized compact transit period data.
 
@@ -110,10 +110,10 @@ class TransitPeriodService:
             end_date: End date in YYYY-MM-DD format
 
         Returns:
-            Compact text format optimized for LLM consumption
+            {"text": compact text for the model, "chart": transit windows for the app}
         """
         transit_data = self.generate_transit_period(birth_data, start_date, end_date)
         text = format_transit_periods(transit_data)
         if has_unknown_birth_data(birth_data):
-            return prepend_note_after_chart_system(text, transit_caution_note(birth_data, subject_label))
-        return text
+            text = prepend_note_after_chart_system(text, transit_caution_note(birth_data, subject_label))
+        return {"text": text, "chart": transit_streaks_chart(transit_data)}

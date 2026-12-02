@@ -75,33 +75,55 @@ def prepend_note_after_chart_system(text: str, note: str) -> str:
     return "\n".join([note, text]).strip()
 
 
-def format_safe_partial_natal_chart(
+# The ten planets drawn on the wheel, and sign names by index (0 = Aries).
+SIGN_CHART_PLANETS = CORE_NATAL_BODIES[:10]
+SIGN_NAMES = (
+    "aries", "taurus", "gemini", "cancer", "leo", "virgo",
+    "libra", "scorpio", "sagittarius", "capricorn", "aquarius", "pisces",
+)
+
+
+def safe_partial_natal_result(
     *,
     provider: IAstrologyProvider,
     birth_data: BirthData,
     subject_label: str | None,
-) -> str:
-    """Format a heavily filtered natal chart for unknown birth time/location."""
-    stable_chart = _stable_natal_chart(provider=provider, birth_data=birth_data)
-    lines = _chart_system_lines(stable_chart["chart_system"])
+) -> dict[str, Any]:
+    """A heavily filtered natal chart for unknown birth time or location.
+
+    Both are worked out from the chart at each end of the possible birth window:
+    - text: only planets in the same sign at both ends, by sign, for the model;
+    - chart: each of the ten planets with the sign(s) it could be in, for the
+      app's sign wheel (no ascendant, houses or degrees).
+    """
+    start_chart, end_chart = _possible_natal_charts(provider, birth_data)
+    lines = _chart_system_lines(start_chart.chart_system)
     lines.append(filtered_natal_note(birth_data, subject_label))
-
-    stable_planets = stable_chart["planets"]
+    stable_planets = _stable_planet_lines([start_chart.planets, end_chart.planets])
     if stable_planets:
-        lines.append("")
-        lines.append("PLANETS")
-        lines.extend(stable_planets)
-    return "\n".join(lines).strip()
+        lines.extend(["", "PLANETS", *stable_planets])
+    sign_planets = [
+        {"name": body, "signs": _signs_crossed(start_body["abs_pos"], end_body["abs_pos"])}
+        for body in SIGN_CHART_PLANETS
+        if (start_body := _body_data(start_chart.planets, body)) and (end_body := _body_data(end_chart.planets, body))
+    ]
+    return {"text": "\n".join(lines).strip(), "chart": {"type": "natal_signs", "planets": sign_planets}}
 
 
-def format_safe_partial_composite_chart(
+def safe_partial_composite_result(
     *,
     provider: IAstrologyProvider,
     person1_data: BirthData,
     person2_data: BirthData,
     affected: list[tuple[BirthData, str | None]],
-) -> str:
-    """Format a heavily filtered composite chart for unknown birth time/location."""
+) -> dict[str, Any]:
+    """A heavily filtered composite chart for unknown birth time or location.
+
+    Worked out from the composite of every pair of possible charts:
+    - text: only planets in the same sign in all of them, for the model;
+    - chart: each of the ten planets with the sign(s) it could be in, for the
+      app's sign wheel.
+    """
     person1_charts = _possible_natal_charts(provider, person1_data)
     person2_charts = _possible_natal_charts(provider, person2_data)
     composites = [
@@ -115,15 +137,12 @@ def format_safe_partial_composite_chart(
     stable_planets = _stable_planet_lines([composite.planets for composite in composites])
     if stable_planets:
         lines.extend(["", "COMPOSITE CHART", "", "PLANETS", *stable_planets])
-    return "\n".join(lines).strip()
-
-
-def _stable_natal_chart(provider: IAstrologyProvider, birth_data: BirthData) -> dict[str, Any]:
-    start_chart, end_chart = _possible_natal_charts(provider, birth_data)
-    return {
-        "chart_system": start_chart.chart_system,
-        "planets": _stable_planet_lines([start_chart.planets, end_chart.planets]),
-    }
+    sign_planets = []
+    for body in SIGN_CHART_PLANETS:
+        bodies = [_body_data(composite.planets, body) for composite in composites]
+        if all(bodies) and (signs := _signs_spanned([body_data["abs_pos"] for body_data in bodies])):
+            sign_planets.append({"name": body, "signs": signs})
+    return {"text": "\n".join(lines).strip(), "chart": {"type": "composite_signs", "planets": sign_planets}}
 
 
 def _possible_natal_charts(provider: IAstrologyProvider, birth_data: BirthData) -> list[Any]:
@@ -196,6 +215,35 @@ def _birth_data_at_utc(template: BirthData, instant: datetime) -> BirthData:
             "birth_location_known": True,
         }
     )
+
+
+def _signs_crossed(start: float, end: float) -> list[str]:
+    """Every sign a body passes through from start to end, in order.
+
+    Bodies move far less than 180° in the window, so the shorter way round is the
+    way it went (backwards for a retrograde planet). Over the 50-hour window of
+    an unknown time and place, the Moon can cross two sign borders.
+    """
+    step = 1 if ((end - start + 540) % 360) - 180 >= 0 else -1
+    sign, last = int(start // 30) % 12, int(end // 30) % 12
+    signs = [SIGN_NAMES[sign]]
+    while sign != last:
+        sign = (sign + step) % 12
+        signs.append(SIGN_NAMES[sign])
+    return signs
+
+
+def _signs_spanned(longitudes: list[float]) -> list[str] | None:
+    """Every sign between the lowest and highest of a composite planet's possible
+    longitudes, in zodiac order, or None when they are not one short run of up to
+    three signs: a midpoint jumps to the opposite side when the two natal planets
+    can be on either side of their opposition, and the wheel cannot place that."""
+    base = longitudes[0]
+    offsets = [((longitude - base + 180) % 360) - 180 for longitude in longitudes]
+    if max(offsets) - min(offsets) > 60:
+        return None
+    signs = _signs_crossed((base + min(offsets)) % 360, (base + max(offsets)) % 360)
+    return signs if len(signs) <= 3 else None
 
 
 def _body_data(planets: dict[str, Any], body: str) -> dict[str, Any] | None:

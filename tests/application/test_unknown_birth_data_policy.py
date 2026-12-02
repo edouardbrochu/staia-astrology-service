@@ -25,8 +25,8 @@ class FakeProvider:
             birth_data=birth_data,
             chart_system={"id": "western_tropical_placidus"},
             planets={
-                "sun": {"name": "Sun", "sign": "Aries", "position": 1, "house": "first_house"},
-                "moon": {"name": "Moon", "sign": moon_sign, "position": 2, "house": "second_house"},
+                "sun": {"name": "Sun", "sign": "Aries", "position": 1, "abs_pos": 1, "house": "first_house"},
+                "moon": {"name": "Moon", "sign": moon_sign, "position": 2, "abs_pos": 92 if moon_sign == "Cancer" else 122, "house": "second_house"},
             },
             houses={"first_house": {"name": "First House", "sign": "Aries"}},
             points={"ascendant": {"name": "Ascendant", "sign": "Libra", "position": 3}},
@@ -74,7 +74,7 @@ def test_safe_unknown_birth_data_filters_natal_chart_to_stable_signs_and_note():
     provider = FakeProvider()
     service = ProfileService(provider=provider)
 
-    text = service.generate_personal_profile_compact(
+    result = service.lookup_profile_tool_result(
         BirthData(
             year=1990,
             month=1,
@@ -86,7 +86,12 @@ def test_safe_unknown_birth_data_filters_natal_chart_to_stable_signs_and_note():
         subject_label="the user",
     )
 
-    assert text.splitlines() == [
+    # The app's wheel: each planet's sign, two when it changed sign in the window.
+    assert result["chart"] == {
+        "type": "natal_signs",
+        "planets": [{"name": "sun", "signs": ["aries"]}, {"name": "moon", "signs": ["cancer", "leo"]}],
+    }
+    assert result["text"].splitlines() == [
         "CHART_SYSTEM: western_tropical_placidus",
         "NOTE: birth time for the user is unknown; ascendant, houses, house placements, points, exact degrees, aspects, transit aspects, and exact orbs were omitted.",
         "",
@@ -99,7 +104,7 @@ def test_safe_unknown_birth_data_unknown_location_preserves_midnight_birth_time(
     provider = FakeProvider()
     service = ProfileService(provider=provider)
 
-    service.generate_personal_profile_compact(
+    service.lookup_profile_tool_result(
         BirthData(
             year=1990,
             month=1,
@@ -133,12 +138,12 @@ def test_safe_unknown_birth_data_unknown_location_preserves_midnight_birth_time(
 def test_safe_unknown_birth_data_adds_synastry_caution_without_filtering_content():
     service = RelationshipService(provider=FakeProvider())
 
-    text = service.analyze_synastry_compact(
+    text = service.synastry_tool_result(
         BirthData(year=1990, month=1, day=1, birth_time_known=False),
         BirthData(year=1991, month=1, day=1, birth_location_known=False),
         person1_label="the user",
         person2_label="Maya",
-    )
+    )["text"]
 
     assert text.startswith(
         "CHART_SYSTEM: western_tropical_placidus\n"
@@ -152,12 +157,12 @@ def test_safe_unknown_birth_data_adds_synastry_caution_without_filtering_content
 def test_safe_unknown_birth_data_adds_transit_caution_without_filtering_content():
     service = TransitPeriodService(provider=FakeProvider())
 
-    text = service.generate_transit_period_compact(
+    text = service.transit_period_tool_result(
         BirthData(year=1990, month=1, day=1, birth_time_known=False),
         "2026-01-01",
         "2026-01-07",
         subject_label="the user",
-    )
+    )["text"]
 
     assert text.splitlines() == [
         "CHART_SYSTEM: western_tropical_placidus",
@@ -167,17 +172,36 @@ def test_safe_unknown_birth_data_adds_transit_caution_without_filtering_content(
     ]
 
 
+def test_signs_crossed_lists_every_sign_in_order_including_backwards():
+    from app.application.unknown_birth_data_policy import _signs_crossed
+
+    assert _signs_crossed(10, 20) == ["aries"]
+    assert _signs_crossed(58, 92) == ["taurus", "gemini", "cancer"]  # the Moon over 50 hours
+    assert _signs_crossed(31, 29) == ["taurus", "aries"]  # retrograde
+    assert _signs_crossed(355, 5) == ["pisces", "aries"]  # across 0°
+
+
+def test_signs_spanned_covers_nearby_longitudes_either_way_round():
+    from app.application.unknown_birth_data_policy import _signs_spanned
+
+    assert _signs_spanned([5, 355, 2]) == ["pisces", "aries"]
+    assert _signs_spanned([40, 70, 50, 65]) == ["taurus", "gemini"]
+    # Natal planets at 0-4° and 178-182° can be on either side of their
+    # opposition: the midpoint is near 90° or near 270°, so no one run of signs.
+    assert _signs_spanned([89, 271, 91, 93]) is None
+
 def test_safe_unknown_birth_data_filters_composite_to_stable_signs_and_note():
     service = RelationshipService(provider=FakeProvider())
 
-    text = service.analyze_composite_compact(
+    result = service.composite_tool_result(
         BirthData(year=1990, month=1, day=1, hour=9, minute=0, timezone="Europe/London"),
         BirthData(year=1991, month=1, day=1, birth_time_known=False, timezone="Europe/London"),
         person1_label="the user",
         person2_label="Maya",
     )
 
-    assert text.splitlines() == [
+    assert result["chart"]["type"] == "composite_signs"
+    assert result["text"].splitlines() == [
         "CHART_SYSTEM: western_tropical_placidus",
         "NOTE: birth time for Maya is unknown; ascendant, houses, house placements, points, "
         "exact degrees, and aspects were omitted.",

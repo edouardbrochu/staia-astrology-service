@@ -527,7 +527,7 @@ def _format_compact_date(date_str: str, include_year: bool = False) -> str:
         return date_str
 
 
-def _score_to_percentage(score: int) -> int:
+def score_to_percentage(score: int) -> int:
     """Convert Ciro Discepolo relationship score to percentage.
 
     Uses square root curve to align with Kerykeion's qualitative categories:
@@ -562,7 +562,7 @@ def format_synastry(synastry_data: dict[str, Any]) -> str:
     # Add compatibility score if present
     relationship_score = synastry_data.get("relationship_score")
     if relationship_score:
-        percentage = _score_to_percentage(relationship_score["score_value"])
+        percentage = score_to_percentage(relationship_score["score_value"])
         lines.append(f"COMPATIBILITY: {percentage}%")
         if relationship_score.get("is_destiny_sign"):
             lines.append("Destiny Sign: Yes")

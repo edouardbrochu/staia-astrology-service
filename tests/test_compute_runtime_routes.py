@@ -84,11 +84,14 @@ def test_cpu_bound_routes_use_shared_compute_runtime(monkeypatch):
     fake_runtime = FakeRuntime(
         {
             "profile_compact": "profile",
-            "lookup_profile_compact": "lookup",
+            "lookup_profile": {"text": "lookup", "chart": {"type": "natal_signs", "planets": []}},
             "placements": PLACEMENTS_RESULT,
-            "synastry_compact": "synastry",
-            "composite_compact": "composite",
-            "transit_period_compact": "transit",
+            "synastry": {"text": "synastry", "chart": {"type": "synastry", "score": 73, "aspects": []}},
+            "transit_period": {
+                "text": "transit",
+                "chart": {"type": "transits", "start_date": "2026-11-16", "end_date": "2026-11-22", "transits": []},
+            },
+            "composite": {"text": "composite", "chart": {"type": "composite_signs", "planets": []}},
         }
     )
     monkeypatch.setattr("app.main.create_compute_runtime", lambda settings: fake_runtime)
@@ -97,11 +100,11 @@ def test_cpu_bound_routes_use_shared_compute_runtime(monkeypatch):
 
     routes = [
         ("/api/v1/astrology/profile", PROFILE_PAYLOAD, "profile_compact"),
-        ("/api/v1/astrology/profile/lookup", PROFILE_PAYLOAD, "lookup_profile_compact"),
+        ("/api/v1/astrology/profile/lookup", PROFILE_PAYLOAD, "lookup_profile"),
         ("/api/v1/astrology/profile/placements", PROFILE_PAYLOAD, "placements"),
-        ("/api/v1/astrology/synastry", SYNASTRY_PAYLOAD, "synastry_compact"),
-        ("/api/v1/astrology/composite", SYNASTRY_PAYLOAD, "composite_compact"),
-        ("/api/v1/astrology/transits/period", TRANSIT_PERIOD_PAYLOAD, "transit_period_compact"),
+        ("/api/v1/astrology/synastry", SYNASTRY_PAYLOAD, "synastry"),
+        ("/api/v1/astrology/composite", SYNASTRY_PAYLOAD, "composite"),
+        ("/api/v1/astrology/transits/period", TRANSIT_PERIOD_PAYLOAD, "transit_period"),
     ]
 
     with TestClient(test_app) as client:
@@ -135,10 +138,10 @@ def test_compute_task_uses_requested_chart_system():
         "chart_system": {"zodiac": "vedic", "house_system": "whole_sign"},
     }
 
-    outcome = _run_compute_task("lookup_profile_compact", payload, enqueued_at=0)
+    outcome = _run_compute_task("lookup_profile", payload, enqueued_at=0)
 
     assert outcome["ok"], outcome
-    lines = outcome["result"].splitlines()
+    lines = outcome["result"]["text"].splitlines()
     assert lines[0] == "CHART_SYSTEM: vedic_sidereal_lahiri_whole_sign"
     assert "Sun in Gem 0° (H10, Mrigashira 3)" in lines
 
@@ -149,9 +152,9 @@ def test_composite_task_uses_requested_chart_system():
         "chart_system": {"zodiac": "vedic", "house_system": "whole_sign"},
     }
 
-    outcome = _run_compute_task("composite_compact", payload, enqueued_at=0)
+    outcome = _run_compute_task("composite", payload, enqueued_at=0)
 
     assert outcome["ok"], outcome
-    lines = outcome["result"].splitlines()
+    lines = outcome["result"]["text"].splitlines()
     assert lines[0] == "CHART_SYSTEM: vedic_sidereal_lahiri_whole_sign"
     assert "COMPOSITE CHART" in lines
