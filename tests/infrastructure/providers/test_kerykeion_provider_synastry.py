@@ -1,10 +1,13 @@
 """Tests for KerykeionProvider synastry score calculation."""
 
+import time
+
 import pytest
 
 from app.config.astrology_presets import DetailLevel, get_preset
 from app.config.chart_system import HouseSystem, Zodiac, chart_system_config
 from app.domain.models import BirthData
+from app.infrastructure.compute_runtime import _run_compute_task
 from app.infrastructure.providers.kerykeion_provider import KerykeionProvider
 
 DEFAULT_CHART_SYSTEM = chart_system_config(Zodiac.WESTERN, HouseSystem.PLACIDUS)
@@ -98,3 +101,16 @@ class TestKerykeionProviderSynastryScore:
         assert isinstance(synastry.aspects, list)
         # Should have some aspects for different birth dates
         assert len(synastry.aspects) > 0
+
+
+def test_compatibility_uses_discepolo_orbs():
+    """The score finds aspects with Discepolo's own orbs, not the wider chart orbs."""
+    london = {"year": 1985, "month": 11, "day": 2, "hour": 8, "minute": 5, "latitude": 51.5074, "longitude": -0.1278, "timezone": "Europe/London"}
+    paris = {"year": 1988, "month": 5, "day": 9, "hour": 19, "minute": 40, "latitude": 48.8566, "longitude": 2.3522, "timezone": "Europe/Paris"}
+    payload = {"person1": london, "person2": paris, "chart_system": {"zodiac": "western", "house_system": "placidus"}}
+
+    result = _run_compute_task("synastry", payload, time.time())["result"]
+
+    # Kerykeion 5 scored this pair 98% with the wider chart orbs.
+    assert result["chart"]["score"] == 84
+    assert "COMPATIBILITY: 84%" in result["text"]

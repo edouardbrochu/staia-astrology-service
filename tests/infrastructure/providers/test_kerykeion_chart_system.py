@@ -7,6 +7,7 @@ import pytest
 
 from app.config.astrology_presets import DetailLevel, get_preset
 from app.config.chart_system import HouseSystem, Zodiac, chart_system_config
+from app.core.exceptions import InvalidBirthDataException
 from app.domain.models import BirthData
 from app.infrastructure.providers.kerykeion_chart_factory import KerykeionChartFactory
 from app.infrastructure.providers.kerykeion_provider import KerykeionProvider
@@ -57,6 +58,24 @@ def test_placidus_house_cusps_are_not_snapped_to_sign_boundaries():
     assert natal_chart.houses["first_house"]["sign"] == natal_chart.points["ascendant"]["sign"]
     assert first_house_abs_pos == pytest.approx(193.6954, abs=0.01)
     assert second_house_abs_pos == pytest.approx(220.7712, abs=0.01)
+
+
+def test_natal_aspects_include_south_node_descendant_and_imum_coeli():
+    natal_chart = _provider().calculate_natal_chart(_birth_data())
+    aspect_points = {a["p1_name"] for a in natal_chart.aspects} | {a["p2_name"] for a in natal_chart.aspects}
+
+    assert {"True_South_Lunar_Node", "Descendant", "Imum_Coeli"} <= aspect_points
+
+
+def test_charts_beyond_66_degrees_use_placidus_houses_at_66_degrees():
+    provider = _provider()
+    tromso = _birth_data().model_copy(update={"latitude": 69.65, "longitude": 18.96, "timezone": "Europe/Oslo"})
+    at_66 = tromso.model_copy(update={"latitude": 66.0})
+
+    polar_chart = provider.calculate_natal_chart(tromso)
+
+    assert polar_chart.houses == provider.calculate_natal_chart(at_66).houses
+    assert provider.calculate_composite(polar_chart, provider.calculate_natal_chart(_birth_data())).houses
 
 
 def test_subject_factory_disables_dst_inference():
@@ -145,6 +164,7 @@ def test_ephemeris_factory_disables_dst_inference():
             location=_birth_data(),
             step_days=1,
             max_days=10,
+            active_points=["Sun"],
         )
 
     assert create_ephemeris.call_args.kwargs["is_dst"] is False
@@ -194,3 +214,8 @@ def test_western_house_system_choices(house_system, chart_system_id, identifier)
     ascendant = natal_chart.points["ascendant"]["abs_pos"]
     expected_first_cusp = ascendant if house_system == HouseSystem.EQUAL else ascendant - ascendant % 30
     assert natal_chart.houses["first_house"]["abs_pos"] == pytest.approx(expected_first_cusp, abs=0.01)
+
+
+def test_impossible_birth_date_is_invalid_birth_data():
+    with pytest.raises(InvalidBirthDataException):
+        _provider().calculate_natal_chart(_birth_data().model_copy(update={"month": 2, "day": 30}))

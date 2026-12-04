@@ -1,7 +1,7 @@
 """Kerykeion astrology provider implementation."""
 
 from collections import defaultdict
-from datetime import UTC, date, datetime
+from datetime import date, datetime
 
 from kerykeion import (
     AspectsFactory,
@@ -27,7 +27,7 @@ from app.domain.models import (
     TransitPeriodResult,
 )
 from app.domain.ports import IAstrologyProvider
-from app.infrastructure.providers.kerykeion_chart_factory import KerykeionChartFactory
+from app.infrastructure.providers.kerykeion_chart_factory import ACTIVE_ASPECTS, KerykeionChartFactory
 
 # Planets to track for transit periods (skip Moon - too fast, creates noise)
 TRANSIT_PLANETS = ['Sun', 'Mercury', 'Venus', 'Mars', 'Jupiter', 'Saturn', 'Uranus', 'Neptune', 'Pluto']
@@ -113,7 +113,7 @@ class KerykeionProvider(IAstrologyProvider):
             subject = self.chart_factory.create_subject(name="Subject", birth_data=birth_data)
 
             # Calculate aspects
-            aspects_result = AspectsFactory.single_chart_aspects(subject)
+            aspects_result = AspectsFactory.single_chart_aspects(subject, active_aspects=ACTIVE_ASPECTS)
 
             # Extract data using DRY utilities
             planets = self._bodies(subject, self.config.planets)
@@ -176,7 +176,7 @@ class KerykeionProvider(IAstrologyProvider):
                 raise ChartCalculationException("Charts missing provider data for synastry calculation")
 
             # Calculate dual chart aspects
-            aspects_result = AspectsFactory.dual_chart_aspects(subject1, subject2)
+            aspects_result = AspectsFactory.dual_chart_aspects(subject1, subject2, active_aspects=ACTIVE_ASPECTS)
 
             # Filter aspects by orb
             aspects = filter_aspects_by_orb(aspects_result, self.config.synastry_orb)
@@ -225,7 +225,7 @@ class KerykeionProvider(IAstrologyProvider):
                 raise ChartCalculationException("Charts missing provider data for composite calculation")
 
             composite = CompositeSubjectFactory(subject1, subject2).get_midpoint_composite_subject_model()
-            aspects_result = AspectsFactory.single_chart_aspects(composite)
+            aspects_result = AspectsFactory.single_chart_aspects(composite, active_aspects=ACTIVE_ASPECTS)
 
             return CompositeChart(
                 chart_system=self.chart_factory.metadata(),
@@ -284,13 +284,13 @@ class KerykeionProvider(IAstrologyProvider):
             # Calculate transit-to-natal aspects
             natal_subject = natal_chart.provider_data
             if natal_subject:
-                aspects_result = AspectsFactory.dual_chart_aspects(transit_subject, natal_subject)
+                aspects_result = AspectsFactory.dual_chart_aspects(transit_subject, natal_subject, active_aspects=ACTIVE_ASPECTS)
                 transit_to_natal_aspects = filter_aspects_by_orb(aspects_result, self.config.transit_orb)
             else:
                 transit_to_natal_aspects = []
 
             # Calculate current sky aspects (transiting planets to each other)
-            sky_aspects_result = AspectsFactory.single_chart_aspects(transit_subject)
+            sky_aspects_result = AspectsFactory.single_chart_aspects(transit_subject, active_aspects=ACTIVE_ASPECTS)
             current_sky_aspects = filter_aspects_by_orb(sky_aspects_result, self.config.transit_orb)
 
             # Build domain model
@@ -334,9 +334,9 @@ class KerykeionProvider(IAstrologyProvider):
             if not natal_subject:
                 raise ChartCalculationException("Natal chart missing provider data")
 
-            # Convert dates to datetime for Kerykeion
-            start_dt = datetime(start_date.year, start_date.month, start_date.day, 12, 0, tzinfo=UTC)
-            end_dt = datetime(end_date.year, end_date.month, end_date.day, 12, 0, tzinfo=UTC)
+            # Sample each day at local noon in the chart's timezone (naive datetimes are local)
+            start_dt = datetime(start_date.year, start_date.month, start_date.day, 12, 0)
+            end_dt = datetime(end_date.year, end_date.month, end_date.day, 12, 0)
 
             # Determine step size based on period length
             # Daily for short periods, weekly/monthly for longer
@@ -355,6 +355,7 @@ class KerykeionProvider(IAstrologyProvider):
                 location=birth_data,
                 step_days=step_days,
                 max_days=15000,
+                active_points=TRANSIT_PLANETS,
             )
 
             ephemeris_points = ephemeris.get_ephemeris_data_as_astrological_subjects()
@@ -370,7 +371,12 @@ class KerykeionProvider(IAstrologyProvider):
             result = transits_factory.get_transit_moments()
 
             # Post-process to extract periods with exact dates
-            aspects = self._extract_transit_periods(result.transits, start_date, end_date, step_days)
+            # Kerykeion reports each sample in UTC; its day is the local day it was sampled on
+            local_days = {
+                point.iso_formatted_utc_datetime: date.fromisoformat(point.iso_formatted_local_datetime[:10])
+                for point in ephemeris_points
+            }
+            aspects = self._extract_transit_periods(result.transits, start_date, end_date, step_days, local_days)
 
             return TransitPeriodResult(
                 start_date=start_date,
@@ -386,7 +392,8 @@ class KerykeionProvider(IAstrologyProvider):
         transits: list,
         start_date: date,
         end_date: date,
-        step_days: int = 1,
+        step_days: int,
+        local_days: dict[str, date],
     ) -> list[TransitAspect]:
         """
         Extract transit periods from raw Kerykeion transit data.
@@ -402,9 +409,9 @@ class KerykeionProvider(IAstrologyProvider):
         aspect_timeline: dict[str, list[tuple[date, float]]] = defaultdict(list)
 
         for transit in transits:
-            # Parse date from ISO format
-            transit_date_str = transit.date[:10]
-            transit_date = date.fromisoformat(transit_date_str)
+            transit_date = local_days[transit.date]
+            if not start_date <= transit_date <= end_date:
+                continue  # a local day the timezone skipped (Samoa's 2011-12-30) lands outside the range
 
             for asp in transit.aspects:
                 transit_planet = asp.p1_name

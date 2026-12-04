@@ -53,3 +53,28 @@ def test_a_transit_that_comes_back_is_a_separate_period_each_time():
     assert all(t["start_date"] <= t["exact_date"] <= t["end_date"] for t in year)
     # Each pass lasts weeks, not the half year between them.
     assert all(date.fromisoformat(t["end_date"]) - date.fromisoformat(t["start_date"]) < timedelta(days=40) for t in year)
+
+
+def test_transit_days_are_the_charts_local_days():
+    # Auckland in January is UTC+13, so local noon falls on the previous UTC day.
+    auckland = {**ME, "latitude": -36.85, "longitude": 174.76, "timezone": "Pacific/Auckland"}
+    outcome = _run_compute_task("transit_period", {**auckland, "start_date": "2026-01-10", "end_date": "2026-01-10", "chart_system": CHART_SYSTEM}, time.time())
+    day = outcome["result"]["chart"]["transits"]
+
+    assert day
+    assert all(t["start_date"] == t["end_date"] == t["exact_date"] == "2026-01-10" for t in day)
+
+
+def test_dates_outside_the_ephemeris_are_rejected_as_input_errors():
+    outcome = _run_compute_task("transit_period", {**ME, "start_date": "2160-01-01", "end_date": "2160-01-31", "chart_system": CHART_SYSTEM}, time.time())
+
+    assert outcome["exception_type"] == "ValueError"
+    assert outcome["message"] == "Transit dates must be between 1850-01-01 and 2149-12-31"
+
+
+def test_a_day_the_timezone_skipped_returns_no_other_days():
+    # Samoa skipped 2011-12-30 when it moved across the date line.
+    apia = {**ME, "latitude": -13.83, "longitude": -171.76, "timezone": "Pacific/Apia"}
+    outcome = _run_compute_task("transit_period", {**apia, "start_date": "2011-12-30", "end_date": "2011-12-30", "chart_system": CHART_SYSTEM}, time.time())
+
+    assert outcome["result"]["chart"]["transits"] == []

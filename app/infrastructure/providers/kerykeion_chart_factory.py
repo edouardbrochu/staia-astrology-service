@@ -1,14 +1,36 @@
 """Centralized Kerykeion chart construction with explicit chart-system settings."""
 
-from datetime import datetime
+from datetime import date, datetime
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-import pytz
 from kerykeion import AstrologicalSubjectFactory, EphemerisDataFactory
-from kerykeion.schemas.kr_models import AstrologicalSubjectModel
-from pytz import UnknownTimeZoneError
+from kerykeion.schemas.models import AstrologicalSubjectModel
 
 from app.config.chart_system import ChartSystemConfig
 from app.domain.models import BirthData
+
+# Points every chart tracks, so aspects to them are found. Kerykeion 6 dropped the
+# south node, descendant, IC, and Mean Lilith from its defaults; keep them.
+ACTIVE_POINTS = [
+    "Sun", "Moon", "Mercury", "Venus", "Mars", "Jupiter", "Saturn", "Uranus", "Neptune", "Pluto",
+    "True_North_Lunar_Node", "True_South_Lunar_Node", "Chiron", "Mean_Lilith",
+    "Ascendant", "Medium_Coeli", "Descendant", "Imum_Coeli",
+]
+
+# Aspects and orbs Kerykeion looks for before our own per-preset orb filter.
+ACTIVE_ASPECTS = [
+    {"name": "conjunction", "orb": 10},
+    {"name": "opposition", "orb": 10},
+    {"name": "trine", "orb": 8},
+    {"name": "sextile", "orb": 6},
+    {"name": "square", "orb": 5},
+    {"name": "quintile", "orb": 1},
+]
+
+# Charts beyond ±66° latitude are cast at ±66°, as Kerykeion 5 did, so Placidus
+# houses stay defined. Kerykeion 6 would switch them to Porphyry but keep the
+# Placidus label, and a composite of one polar parent would fail.
+POLAR_LATITUDE_LIMIT = 66.0
 
 
 class KerykeionChartFactory:
@@ -23,6 +45,7 @@ class KerykeionChartFactory:
 
     def create_subject(self, name: str, birth_data: BirthData) -> AstrologicalSubjectModel:
         """Create a natal subject with the canonical chart-system settings."""
+        date(birth_data.year, birth_data.month, birth_data.day)  # ValueError for dates like February 30
         _validate_timezone(birth_data.timezone)
         subject = AstrologicalSubjectFactory.from_birth_data(
             name=name,
@@ -32,7 +55,7 @@ class KerykeionChartFactory:
             hour=birth_data.hour,
             minute=birth_data.minute,
             lng=birth_data.longitude,
-            lat=birth_data.latitude,
+            lat=_polar_clamped(birth_data.latitude),
             tz_str=birth_data.timezone,
             is_dst=False,
             online=False,
@@ -40,6 +63,7 @@ class KerykeionChartFactory:
             sidereal_mode=self.chart_system.sidereal_mode,
             houses_system_identifier=self.chart_system.house_system_identifier,
             perspective_type=self.chart_system.perspective_type,
+            active_points=ACTIVE_POINTS,
         )
         self._assert_chart_system(subject)
         return subject
@@ -51,6 +75,7 @@ class KerykeionChartFactory:
         location: BirthData,
         step_days: int,
         max_days: int,
+        active_points: list[str],
     ) -> EphemerisDataFactory:
         """Create ephemeris data with the canonical chart-system settings."""
         _validate_timezone(location.timezone)
@@ -58,7 +83,7 @@ class KerykeionChartFactory:
             start_datetime=start_datetime,
             end_datetime=end_datetime,
             lng=location.longitude,
-            lat=location.latitude,
+            lat=_polar_clamped(location.latitude),
             tz_str=location.timezone,
             is_dst=False,
             step_type="days",
@@ -68,6 +93,7 @@ class KerykeionChartFactory:
             houses_system_identifier=self.chart_system.house_system_identifier,
             perspective_type=self.chart_system.perspective_type,
             max_days=max_days,
+            active_points=active_points,
         )
 
     def _assert_chart_system(self, subject: AstrologicalSubjectModel) -> None:
@@ -91,6 +117,10 @@ class KerykeionChartFactory:
             )
 
 
+def _polar_clamped(latitude: float) -> float:
+    return max(-POLAR_LATITUDE_LIMIT, min(POLAR_LATITUDE_LIMIT, latitude))
+
+
 def _validate_timezone(timezone_name: str | None) -> None:
     """Reject unknown timezones as invalid birth data.
 
@@ -99,6 +129,6 @@ def _validate_timezone(timezone_name: str | None) -> None:
     charted as 01:30 on the new clock) and a fall-back time uses standard time.
     """
     try:
-        pytz.timezone(timezone_name or "Europe/London")
-    except UnknownTimeZoneError as error:
+        ZoneInfo(timezone_name or "Europe/London")
+    except ZoneInfoNotFoundError as error:
         raise ValueError(f"Unknown timezone {timezone_name!r}") from error

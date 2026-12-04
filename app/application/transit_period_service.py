@@ -12,6 +12,9 @@ from app.core.llm_formatter import format_transit_periods
 from app.domain.models import BirthData
 from app.domain.ports import IAstrologyProvider
 
+# Dates Kerykeion's bundled ephemeris covers.
+EPHEMERIS_FIRST_DATE = date(1850, 1, 1)
+EPHEMERIS_LAST_DATE = date(2149, 12, 31)
 
 class TransitPeriodService:
     """
@@ -53,6 +56,8 @@ class TransitPeriodService:
         # Validate date range
         if start_dt > end_dt:
             raise ValueError("start_date must be before or equal to end_date")
+        if start_dt < EPHEMERIS_FIRST_DATE or end_dt > EPHEMERIS_LAST_DATE:
+            raise ValueError(f"Transit dates must be between {EPHEMERIS_FIRST_DATE} and {EPHEMERIS_LAST_DATE}")
 
         days_diff = (end_dt - start_dt).days
 

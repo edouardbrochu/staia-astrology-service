@@ -2,21 +2,21 @@
 
 from typing import Any
 
+# Point fields the service returns. Kerykeion adds more (source, dignities,
+# nakshatra, ...); they stay out of chart data and the model's context.
+POINT_FIELDS = {
+    "name", "quality", "element", "sign", "sign_num", "position", "abs_pos",
+    "house", "retrograde", "speed", "declination", "magnitude",
+}
 
-def extract_celestial_objects(
-    subject: Any,
-    object_names: list[str],
-    exclude_fields: set[str] | None = None
-) -> dict[str, Any]:
+
+def extract_celestial_objects(subject: Any, object_names: list[str]) -> dict[str, Any]:
     """
     Extract celestial objects (planets, points, houses) from Kerykeion subject.
-
-    This utility eliminates duplication across extraction patterns in services.
 
     Args:
         subject: Kerykeion astrological subject
         object_names: List of attribute names to extract (e.g., ['sun', 'moon'])
-        exclude_fields: Fields to exclude from model_dump
 
     Returns:
         Dict mapping object names to their data
@@ -24,13 +24,11 @@ def extract_celestial_objects(
     Example:
         planets = extract_celestial_objects(subject, ['sun', 'moon', 'mercury'])
     """
-    if exclude_fields is None:
-        exclude_fields = {'emoji', 'point_type'}
     result = {}
     for name in object_names:
         obj = getattr(subject, name, None)
         if obj:
-            result[name] = obj.model_dump(exclude=exclude_fields)
+            result[name] = obj.model_dump(include=POINT_FIELDS)
     return result
 
 
