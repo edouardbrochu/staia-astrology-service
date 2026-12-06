@@ -26,10 +26,11 @@ Request models live in `app/models/requests.py`; response models live in
 
 ## Local Development
 
-Create a virtual environment and install the standalone service dependencies:
+The service needs Python 3.14 or newer. Create a virtual environment and install
+the standalone service dependencies:
 
 ```bash
-python -m venv .venv
+python3.14 -m venv .venv
 . .venv/bin/activate
 pip install -r requirements-dev.txt
 ```

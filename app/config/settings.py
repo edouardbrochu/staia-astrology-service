@@ -30,7 +30,7 @@ class Settings(BaseSettings):
     )
 
     @model_validator(mode="after")
-    def validate_environment_name(self) -> "Settings":
+    def validate_environment_name(self) -> Settings:
         """Fail closed when ENV is missing or misspelled."""
         if self.env not in VALID_ENVIRONMENTS:
             allowed = ", ".join(sorted(VALID_ENVIRONMENTS))
@@ -38,7 +38,7 @@ class Settings(BaseSettings):
         return self
 
     @model_validator(mode="after")
-    def validate_internal_service_auth(self) -> "Settings":
+    def validate_internal_service_auth(self) -> Settings:
         """Require internal service auth in every environment."""
         if not self.internal_service_token:
             raise ValueError(

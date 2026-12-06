@@ -28,6 +28,18 @@ def _result(task: str, payload: dict) -> dict:
     return outcome["result"]
 
 
+def _aspect_pair(aspect) -> str:
+    separator = "+" if aspect.aspect == "conjunction" else "/"
+    return f"{aspect.planet1.title()}{separator}{aspect.planet2.title()}"
+
+
+def _aspect_line(text: str, title: str, kind: str) -> list[str]:
+    """Pairs the model reads for one aspect kind in one section."""
+    section = text.split(f"{title}, strongest first in each kind\n", 1)[1].split("\n\n", 1)[0]
+    line = next(line for line in section.splitlines() if line.startswith(f"{kind}: "))
+    return line.removeprefix(f"{kind}: ").split(", ")
+
+
 def test_lookup_profile_chart_is_the_natal_wheel():
     result = LookupProfileResult.model_validate(_result("lookup_profile", {**ME, "chart_system": CHART_SYSTEM}))
 
@@ -43,7 +55,7 @@ def test_lookup_profile_chart_is_the_natal_wheel():
     assert chart.aspects
     for aspect in chart.aspects:
         assert aspect.planet1 in CHART_PLANETS and aspect.planet2 in CHART_PLANETS and aspect.aspect in CHART_ASPECTS
-        assert f"{aspect.planet1.title()} {aspect.aspect} {aspect.planet2.title()} (orb {aspect.orb:.1f})" in result.text
+        assert _aspect_pair(aspect) in _aspect_line(result.text, "NATAL ASPECTS", aspect.aspect)
 
 
 def test_lookup_profile_without_birth_time_draws_signs_only():
@@ -107,7 +119,7 @@ def test_composite_chart_is_a_wheel_of_the_midpoints():
     assert venus.longitude == 98.11  # 8° Cancer
     assert chart.ascendant == chart.house_cusps[0] == 17.35
     for aspect in chart.aspects:
-        assert f"{aspect.planet1.title()} {aspect.aspect} {aspect.planet2.title()} (orb {aspect.orb:.1f})" in result.text
+        assert _aspect_pair(aspect) in _aspect_line(result.text, "COMPOSITE ASPECTS", aspect.aspect)
 
 
 def test_composite_without_a_birth_time_draws_signs_only():

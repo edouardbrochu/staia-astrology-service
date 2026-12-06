@@ -102,7 +102,7 @@ class TestFormatSynastryWithScore:
 
         result = format_synastry(synastry_data)
 
-        assert "SYNASTRY ASPECTS" in result
+        assert "SYNASTRY ASPECTS (Person1-Person2), strongest first in each kind\nconjunction: Sun+Moon" in result
         assert "COMPATIBILITY" not in result
 
     def test_format_synastry_works_with_none_score(self):

@@ -1,6 +1,6 @@
 """Tests for prompt-facing chart formatting shape."""
 
-from app.core.llm_formatter import format_aspect, format_natal_chart
+from app.core.llm_formatter import format_aspects, format_natal_chart, format_transit_periods
 
 
 def test_format_natal_chart_keeps_points_out_of_planets_section():
@@ -82,12 +82,40 @@ def test_format_natal_chart_surfaces_current_transit_points():
     assert "South Node in Leo 15° (Rx)" in result
 
 
-def test_format_aspect_humanizes_nodes_and_angles():
-    result = format_aspect({
-        "p1_name": "True_North_Lunar_Node",
-        "p2_name": "Medium_Coeli",
-        "aspect": "opposition",
-        "orbit": -0.6,
+def test_format_aspects_groups_by_kind_strongest_first_without_orbs():
+    result = format_aspects(
+        [
+            {"p1_name": "Sun", "p2_name": "Saturn", "aspect": "square", "orbit": 2.4},
+            {"p1_name": "Moon", "p2_name": "Venus", "aspect": "conjunction", "orbit": 1.1},
+            {"p1_name": "True_North_Lunar_Node", "p2_name": "Medium_Coeli", "aspect": "opposition", "orbit": -0.6},
+            {"p1_name": "Pluto", "p2_name": "Sun", "aspect": "square", "orbit": -0.0},
+            {"p1_name": "Mars", "p2_name": "Jupiter", "aspect": "conjunction", "orbit": -0.3},
+        ],
+        "NATAL ASPECTS",
+    )
+
+    assert result == [
+        "NATAL ASPECTS, strongest first in each kind",
+        "conjunction: Mars+Jupiter, Moon+Venus",
+        "opposition: North Node/Midheaven",
+        "square: Pluto/Sun, Sun/Saturn",
+    ]
+
+
+def test_format_transit_periods_gives_the_window_and_peak_day_without_orbs():
+    result = format_transit_periods({
+        "period": {"start": "2027-01-01", "end": "2027-04-30"},
+        "transit_aspects": [
+            {
+                "transit_planet": "Saturn",
+                "natal_planet": "Sun",
+                "aspect_type": "square",
+                "start_date": "2027-01-01",
+                "end_date": "2027-04-10",
+                "exact_date": "2027-02-19",
+                "exact_orb": 0.0,
+            },
+        ],
     })
 
-    assert result == "North Node opposition Midheaven (orb 0.6)"
+    assert result.splitlines()[-2:] == ["TRANSITS 2027-01-01 to 2027-04-30", "Saturn sq Sun: Jan1-Apr10 peak Feb19"]
