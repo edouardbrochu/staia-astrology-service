@@ -6,9 +6,9 @@ from app.core.llm_formatter import format_synastry, score_to_percentage
 class TestScoreToPercentage:
     """Tests for score_to_percentage using the Kerykeion sqrt curve."""
 
-    def test_score_0_maps_to_0_percent(self):
-        """Score 0 maps to 0%."""
-        assert score_to_percentage(0) == 0
+    def test_no_scored_contact_maps_to_25_percent(self):
+        """Score 0 is Discepolo's lowest band, not 0% compatible."""
+        assert score_to_percentage(0) == 25
 
     def test_score_15_maps_to_50_percent(self):
         """Score 15 maps to 71% (sqrt curve)."""
@@ -22,11 +22,6 @@ class TestScoreToPercentage:
         """Score above 30 caps at 100% (sqrt curve)."""
         assert score_to_percentage(35) == 100
         assert score_to_percentage(50) == 100
-
-    def test_negative_score_caps_at_0_percent(self):
-        """Negative scores cap at 0%."""
-        assert score_to_percentage(-5) == 0
-        assert score_to_percentage(-20) == 0
 
     def test_score_24_maps_to_80_percent(self):
         """Score 24 maps to 89% (sqrt curve)."""

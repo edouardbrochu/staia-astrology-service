@@ -531,24 +531,29 @@ def _format_compact_date(date_str: str, include_year: bool = False) -> str:
         return date_str
 
 
+# A pair with no scored contact is in Discepolo's lowest band, not 0% compatible.
+NO_CONTACT_PERCENTAGE = 25
+
+
 def score_to_percentage(score: int) -> int:
     """Convert Ciro Discepolo relationship score to percentage.
 
-    Uses square root curve to align with Kerykeion's qualitative categories:
-    - 0-5 (Minimal) → 0-41%
+    Uses square root curve to align with Discepolo's qualitative categories:
+    - 0 → 25% (no scored contact)
+    - 4-5 (Minimal) → 37-41%
     - 5-10 (Medium) → 41-58%
     - 10-15 (Important) → 58-71%
     - 15-20 (Very Important) → 71-82%
     - 20-30 (Exceptional) → 82-100%
 
     Args:
-        score: Raw relationship score (typically 0-30, can exceed)
+        score: Raw relationship score (0 or 4 and up, can exceed 30)
 
     Returns:
-        Percentage value 0-100
+        Percentage value 25-100
     """
     if score <= 0:
-        return 0
+        return NO_CONTACT_PERCENTAGE
     return min(100, round(math.sqrt(score / 30) * 100))
 
 

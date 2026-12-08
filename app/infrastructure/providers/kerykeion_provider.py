@@ -6,15 +6,16 @@ from datetime import date, datetime
 from kerykeion import (
     AspectsFactory,
     CompositeSubjectFactory,
-    RelationshipScoreFactory,
     TransitsTimeRangeFactory,
 )
+from kerykeion.settings.config_constants import DISCEPOLO_SCORE_ACTIVE_ASPECTS
 
 from app.config.astrology_presets import AstrologyConfig
 from app.config.chart_system import ChartSystemConfig
 from app.core.exceptions import ChartCalculationException, InvalidBirthDataException
 from app.core.extractors import extract_celestial_objects, filter_aspects_by_orb, filter_personal_synastry_aspects
 from app.core.nakshatra import nakshatra_label
+from app.core.relationship_score import MAJOR_ASPECTS, discepolo_score
 from app.core.temporal import normalize_transit_for_chart_timezone
 from app.domain.models import (
     BirthData,
@@ -28,6 +29,10 @@ from app.domain.models import (
 )
 from app.domain.ports import IAstrologyProvider
 from app.infrastructure.providers.kerykeion_chart_factory import ACTIVE_ASPECTS, KerykeionChartFactory
+
+# Kerykeion's orbs for Discepolo's score (Discepolo states no orbs), major aspects only
+DISCEPOLO_ASPECTS = [aspect for aspect in DISCEPOLO_SCORE_ACTIVE_ASPECTS if aspect["name"] in MAJOR_ASPECTS]
+SCORED_POINTS = ["Sun", "Moon", "Ascendant", "Venus", "Mars"]
 
 # Planets to track for transit periods (skip Moon - too fast, creates noise)
 TRANSIT_PLANETS = ['Sun', 'Mercury', 'Venus', 'Mars', 'Jupiter', 'Saturn', 'Uranus', 'Neptune', 'Pluto']
@@ -184,14 +189,19 @@ class KerykeionProvider(IAstrologyProvider):
             # Filter to personally relevant aspects (remove generational outer-to-outer)
             aspects = filter_personal_synastry_aspects(aspects)
 
-            # Calculate relationship score using Ciro Discepolo's method
-            score_factory = RelationshipScoreFactory(
-                subject1, subject2, use_only_major_aspects=True
-            )
-            score_result = score_factory.get_relationship_score()
+            # Relationship score by Ciro Discepolo's own rules
+            score_aspects = AspectsFactory.dual_chart_aspects(
+                subject1,
+                subject2,
+                active_points=SCORED_POINTS,
+                active_aspects=DISCEPOLO_ASPECTS,
+                first_subject_is_fixed=True,
+                second_subject_is_fixed=True,
+            ).aspects
+            same_sun_modality = subject1.sun["quality"] == subject2.sun["quality"]
             relationship_score = RelationshipScore(
-                score_value=score_result.score_value,
-                is_destiny_sign=score_result.is_destiny_sign,
+                score_value=discepolo_score(score_aspects, same_sun_modality),
+                is_destiny_sign=same_sun_modality,
             )
 
             # Build domain model

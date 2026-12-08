@@ -11,7 +11,7 @@ class RelationshipScore(BaseModel):
     """
     Relationship compatibility score using Ciro Discepolo's method.
 
-    Calculated by Kerykeion's RelationshipScoreFactory.
+    `is_destiny_sign` is true when both Suns share a modality.
     """
 
     score_value: int

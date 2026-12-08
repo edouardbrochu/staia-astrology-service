@@ -103,14 +103,27 @@ class TestKerykeionProviderSynastryScore:
         assert len(synastry.aspects) > 0
 
 
-def test_compatibility_uses_discepolo_orbs():
-    """The score finds aspects with Discepolo's own orbs, not the wider chart orbs."""
+def test_compatibility_counts_moon_moon_aspects():
+    """The score counts the Moon–Moon trine Kerykeion's own score skips, as Discepolo does."""
     london = {"year": 1985, "month": 11, "day": 2, "hour": 8, "minute": 5, "latitude": 51.5074, "longitude": -0.1278, "timezone": "Europe/London"}
     paris = {"year": 1988, "month": 5, "day": 9, "hour": 19, "minute": 40, "latitude": 48.8566, "longitude": 2.3522, "timezone": "Europe/Paris"}
     payload = {"person1": london, "person2": paris, "chart_system": {"zodiac": "western", "house_system": "placidus"}}
 
     result = _run_compute_task("synastry", payload, time.time())["result"]
 
-    # Kerykeion 5 scored this pair 98% with the wider chart orbs.
-    assert result["chart"]["score"] == 84
-    assert "COMPATIBILITY: 84%" in result["text"]
+    # 25 points; Kerykeion's score gave 21 (84%) without the Moon–Moon trine.
+    assert result["chart"]["score"] == 91
+    assert "COMPATIBILITY: 91%" in result["text"]
+
+
+def test_pair_with_no_scored_contact_shows_25_percent():
+    """A pair with no scored contact is in Discepolo's lowest band, not 0% compatible."""
+    new_york = {"latitude": 40.7128, "longitude": -74.006, "timezone": "America/New_York", "minute": 0}
+    person1 = {"year": 1966, "month": 3, "day": 14, "hour": 11, **new_york}
+    person2 = {"year": 1969, "month": 1, "day": 28, "hour": 13, **new_york}
+    payload = {"person1": person1, "person2": person2, "chart_system": {"zodiac": "western", "house_system": "placidus"}}
+
+    result = _run_compute_task("synastry", payload, time.time())["result"]
+
+    assert result["chart"]["score"] == 25
+    assert "COMPATIBILITY: 25%" in result["text"]
