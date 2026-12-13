@@ -110,6 +110,9 @@ class IAstrologyProvider(ABC):
             - Active period (start_date to end_date within orb)
             - Exact date (when aspect is closest)
             - Exact orb (minimum orb achieved)
+            as seen inside the range; followed_aspects, the same transits with
+            their own period and exact date, which can fall outside it; and
+            total_aspects, how many were found before keeping the strongest
 
         Raises:
             ChartCalculationException: If calculation fails

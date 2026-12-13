@@ -116,6 +116,44 @@ def test_format_transit_periods_gives_the_window_and_peak_day_without_orbs():
                 "exact_orb": 0.0,
             },
         ],
+        "total_aspect_count": 1,
     })
 
     assert result.splitlines()[-2:] == ["TRANSITS 2027-01-01 to 2027-04-30", "Saturn sq Sun: Jan1-Apr10 peak Feb19"]
+
+
+def test_format_transit_periods_says_when_weaker_transits_were_left_out():
+    result = format_transit_periods({
+        "period": {"start": "2026-12-11", "end": "2027-06-01"},
+        "transit_aspects": [
+            {
+                "transit_planet": "Saturn",
+                "natal_planet": "Sun",
+                "aspect_type": "square",
+                "start_date": "2027-01-01",
+                "end_date": "2027-04-10",
+                "exact_date": "2027-02-19",
+                "exact_orb": 0.0,
+            },
+        ],
+        "total_aspect_count": 134,
+    })
+
+    assert result.splitlines()[-3:] == [
+        "TRANSITS 2026-12-11 to 2027-06-01",
+        "Strongest 1 of 134 shown; the rest still occur (shorter range lists more).",
+        "Saturn sq Sun: Jan1'27-Apr10'27 peak Feb19'27",
+    ]
+
+
+def test_format_transit_periods_dates_carry_the_year_unless_one_year_holds_everything():
+    def line(start: str, end: str, exact: str) -> str:
+        return format_transit_periods({
+            "period": {"start": "2026-02-01", "end": "2026-12-31"},
+            "transit_aspects": [{"transit_planet": "Venus", "natal_planet": "Mars", "aspect_type": "trine", "start_date": start, "end_date": end, "exact_date": exact, "exact_orb": 0.1}],
+            "total_aspect_count": 1,
+        }).splitlines()[-1]
+
+    assert line("2026-03-02", "2026-03-12", "2026-03-07") == "Venus tri Mars: Mar2-12 peak Mar7"
+    # Followed past the range, a January peak without its year could be either January.
+    assert line("2027-01-25", "2027-02-05", "2027-01-30") == "Venus tri Mars: Jan25'27-Feb5'27 peak Jan30'27"

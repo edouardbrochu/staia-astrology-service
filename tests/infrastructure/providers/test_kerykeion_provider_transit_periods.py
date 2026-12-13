@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import time
 from datetime import date, timedelta
 
@@ -65,6 +66,26 @@ def test_transit_days_are_the_charts_local_days():
     assert all(t["start_date"] == t["end_date"] == t["exact_date"] == "2026-01-10" for t in day)
 
 
+def test_a_transit_running_past_the_range_keeps_its_own_dates_and_peak():
+    week = _text("2026-12-26", "2027-01-01").splitlines()
+    season = _text("2026-10-01", "2027-03-31").splitlines()
+
+    # Before: "Mars opp Saturn: Dec26'26-Jan1'27 peak Jan1'27", the range's edges.
+    assert "Mars opp Saturn: Dec2'26-Feb14'27 peak Jan10'27" in week
+    # Every transit in both reads the same, whatever range was asked.
+    season_transits = {line.split(":")[0] for line in season if " peak " in line}
+    shared = [line for line in week if " peak " in line and line.split(":")[0] in season_transits]
+    assert len(shared) >= 5
+    assert set(shared) <= set(season)
+
+
+def test_a_range_at_the_end_of_the_ephemeris_follows_transits_only_that_far():
+    last_month = _text("2149-12-01", "2149-12-31")
+
+    assert " peak " in last_month
+    assert "'50" not in last_month  # nothing followed into 2150
+
+
 def test_dates_outside_the_ephemeris_are_rejected_as_input_errors():
     outcome = _run_compute_task("transit_period", {**ME, "start_date": "2160-01-01", "end_date": "2160-01-31", "chart_system": CHART_SYSTEM}, time.time())
 
@@ -78,3 +99,35 @@ def test_a_day_the_timezone_skipped_returns_no_other_days():
     outcome = _run_compute_task("transit_period", {**apia, "start_date": "2011-12-30", "end_date": "2011-12-30", "chart_system": CHART_SYSTEM}, time.time())
 
     assert outcome["result"]["chart"]["transits"] == []
+
+    # Followed back past the range, Venus opposite the Sun starts on the 31st, not the skipped 30th.
+    after = _run_compute_task("transit_period", {**apia, "start_date": "2011-12-31", "end_date": "2012-01-10", "chart_system": CHART_SYSTEM}, time.time())
+    assert "Venus opp Sun: Dec31'11-Jan12'12 peak Jan6'12" in after["result"]["text"]
+
+    # Across the skipped day, a transit in orb on the 29th and the 31st is one window, not two.
+    across = _run_compute_task("transit_period", {**apia, "start_date": "2011-12-25", "end_date": "2012-01-05", "chart_system": CHART_SYSTEM}, time.time())
+    windows = across["result"]["chart"]["transits"]
+    assert windows
+    assert not any(a["end_date"] == "2011-12-29" and b["start_date"] == "2011-12-31" and _keys([a]) == _keys([b]) for a in windows for b in windows)
+
+
+def test_a_transit_followed_across_a_clock_change_keeps_its_first_day():
+    # Kwajalein moved its clock back a day in 1969: Sep 30 noon came 47 hours after Sep 29 noon.
+    kwajalein = {"year": 1961, "month": 10, "day": 7, "hour": 18, "minute": 0, "latitude": 8.72, "longitude": 167.73, "timezone": "Pacific/Kwajalein"}
+    outcome = _run_compute_task("transit_period", {**kwajalein, "start_date": "1969-10-01", "end_date": "1969-10-10", "chart_system": CHART_SYSTEM}, time.time())
+
+    assert "Sun conj Sun: Sep30-Oct14 peak Oct6" in outcome["result"]["text"]
+
+
+def _text(start: str, end: str) -> str:
+    outcome = _run_compute_task("transit_period", {**ME, "start_date": start, "end_date": end, "chart_system": CHART_SYSTEM}, time.time())
+    assert outcome["ok"], outcome
+    return outcome["result"]["text"]
+
+
+def test_a_long_range_says_weaker_transits_were_left_out():
+    half_year = _text("2026-12-11", "2027-06-01")
+    week = _text("2026-11-16", "2026-11-22")
+
+    assert re.search(r"^Strongest 60 of \d{3} shown; the rest still occur \(shorter range lists more\)\.$", half_year, re.M)
+    assert "Strongest" not in week

@@ -9,12 +9,9 @@ from app.application.unknown_birth_data_policy import (
     transit_caution_note,
 )
 from app.core.llm_formatter import format_transit_periods
-from app.domain.models import BirthData
+from app.domain.models import EPHEMERIS_FIRST_DATE, EPHEMERIS_LAST_DATE, BirthData, TransitAspect
 from app.domain.ports import IAstrologyProvider
 
-# Dates Kerykeion's bundled ephemeris covers.
-EPHEMERIS_FIRST_DATE = date(1850, 1, 1)
-EPHEMERIS_LAST_DATE = date(2149, 12, 31)
 
 class TransitPeriodService:
     """
@@ -72,19 +69,20 @@ class TransitPeriodService:
         )
 
         # Convert TransitAspect objects to dicts for formatting
-        aspects_data = [
-            {
-                "transit_planet": asp.transit_planet,
-                "natal_planet": asp.natal_planet,
-                "aspect_type": asp.aspect_type,
-                "start_date": asp.start_date.isoformat(),
-                "end_date": asp.end_date.isoformat(),
-                "exact_date": asp.exact_date.isoformat(),
-                "exact_orb": asp.exact_orb,
-                "duration_days": (asp.end_date - asp.start_date).days + 1
-            }
-            for asp in transit_result.aspects
-        ]
+        def aspects_data(aspects: list[TransitAspect]) -> list[dict]:
+            return [
+                {
+                    "transit_planet": asp.transit_planet,
+                    "natal_planet": asp.natal_planet,
+                    "aspect_type": asp.aspect_type,
+                    "start_date": asp.start_date.isoformat(),
+                    "end_date": asp.end_date.isoformat(),
+                    "exact_date": asp.exact_date.isoformat(),
+                    "exact_orb": asp.exact_orb,
+                    "duration_days": (asp.end_date - asp.start_date).days + 1
+                }
+                for asp in aspects
+            ]
 
         return {
             "chart_system": natal_chart.chart_system,
@@ -94,8 +92,11 @@ class TransitPeriodService:
                 "days": days_diff
             },
             "natal_chart": llm_natal_chart_payload(natal_chart),
-            "transit_aspects": aspects_data,
-            "aspect_count": len(aspects_data)
+            # The model reads each transit's own dates; the app chart, made for shipped
+            # clients that label a peak without its year, keeps the range's view.
+            "transit_aspects": aspects_data(transit_result.followed_aspects),
+            "range_aspects": aspects_data(transit_result.aspects),
+            "total_aspect_count": transit_result.total_aspects,
         }
 
     def transit_period_tool_result(

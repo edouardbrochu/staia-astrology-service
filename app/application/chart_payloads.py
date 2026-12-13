@@ -81,9 +81,9 @@ def _planet_aspects(aspects: list[dict]) -> list[dict]:
 
 
 def transit_streaks_chart(transit_data: dict) -> dict:
-    """Each transit between two of the ten planets with its active window and exact day."""
+    """Each transit between two of the ten planets with its active window and exact day inside the range."""
     transits = []
-    for aspect in transit_data["transit_aspects"]:
+    for aspect in transit_data["range_aspects"]:
         transit_planet = aspect["transit_planet"].lower()
         natal_planet = aspect["natal_planet"].lower()
         aspect_type = aspect["aspect_type"].lower()

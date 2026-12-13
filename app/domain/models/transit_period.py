@@ -4,6 +4,10 @@ from datetime import date
 
 from pydantic import BaseModel, ConfigDict
 
+# Dates Kerykeion's bundled ephemeris covers.
+EPHEMERIS_FIRST_DATE = date(1850, 1, 1)
+EPHEMERIS_LAST_DATE = date(2149, 12, 31)
+
 
 class TransitAspect(BaseModel):
     """A single transit aspect with timing information."""
@@ -26,4 +30,6 @@ class TransitPeriodResult(BaseModel):
 
     start_date: date
     end_date: date
-    aspects: list[TransitAspect]
+    aspects: list[TransitAspect]  # Dates and peak as seen inside the range
+    followed_aspects: list[TransitAspect]  # The same transits with their own start, end and peak, which can fall outside it
+    total_aspects: int  # Transits found before keeping only the strongest

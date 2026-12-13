@@ -7,7 +7,12 @@ from app.domain.models.composite_chart import CompositeChart
 from app.domain.models.natal_chart import NatalChart
 from app.domain.models.synastry import RelationshipScore, Synastry
 from app.domain.models.transit import Transit
-from app.domain.models.transit_period import TransitAspect, TransitPeriodResult
+from app.domain.models.transit_period import (
+    EPHEMERIS_FIRST_DATE,
+    EPHEMERIS_LAST_DATE,
+    TransitAspect,
+    TransitPeriodResult,
+)
 
 __all__ = [
     "Aspect",
@@ -21,6 +26,8 @@ __all__ = [
     "RelationshipScore",
     "Synastry",
     "Transit",
+    "EPHEMERIS_FIRST_DATE",
+    "EPHEMERIS_LAST_DATE",
     "TransitAspect",
     "TransitPeriodResult",
 ]

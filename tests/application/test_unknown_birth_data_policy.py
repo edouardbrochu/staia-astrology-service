@@ -67,7 +67,7 @@ class FakeProvider:
         )
 
     def calculate_transit_periods(self, natal_chart: NatalChart, start_date: date, end_date: date):
-        return TransitPeriodResult(start_date=start_date, end_date=end_date, aspects=[])
+        return TransitPeriodResult(start_date=start_date, end_date=end_date, aspects=[], followed_aspects=[], total_aspects=0)
 
 
 def test_safe_unknown_birth_data_filters_natal_chart_to_stable_signs_and_note():

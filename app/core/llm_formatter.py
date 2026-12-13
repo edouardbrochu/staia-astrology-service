@@ -423,6 +423,7 @@ def format_transit_periods(transit_data: dict[str, Any]) -> str:
 
     Example output:
         TRANSITS 2025-01-01 to 2025-03-31
+        Strongest 60 of 134 shown; the rest still occur (shorter range lists more).
         Saturn conj Mars: Jan1-Mar30 peak Feb9
         Mars opp Moon: Jan1-Mar30 peak Jan15
     """
@@ -436,6 +437,10 @@ def format_transit_periods(transit_data: dict[str, Any]) -> str:
 
     # Transit aspects with timing - compact single-line format
     transit_aspects = transit_data.get("transit_aspects", [])
+    total = transit_data["total_aspect_count"]
+    if total > len(transit_aspects):
+        # Without this the model reads a transit cut for space as one that doesn't happen
+        lines.append(f"Strongest {len(transit_aspects)} of {total} shown; the rest still occur (shorter range lists more).")
     for aspect in transit_aspects:
         transit_planet = aspect.get("transit_planet", "")
         natal_planet = aspect.get("natal_planet", "")
@@ -447,12 +452,13 @@ def format_transit_periods(transit_data: dict[str, Any]) -> str:
         # Shorten aspect names
         aspect_short = _shorten_aspect(aspect_type)
 
-        # Check if period spans multiple years
-        multi_year = _spans_multiple_years(start_date, end_date)
+        # A month without a year must mean one year: the line's and the whole range's.
+        # A transit followed past the range can otherwise read as the same month a year off.
+        with_year = len({start[:4], end[:4], start_date[:4], end_date[:4]}) > 1
 
         # Format date range compact, avoid repeating month/year
-        date_range = _format_date_range(start_date, end_date)
-        exact_fmt = _format_compact_date(exact_date, include_year=multi_year)
+        date_range = _format_date_range(start_date, end_date, with_year)
+        exact_fmt = _format_compact_date(exact_date, include_year=with_year)
 
         # Single line format (no "natal" - all are transit-to-natal)
         lines.append(f"{transit_planet} {aspect_short} {natal_planet}: {date_range} peak {exact_fmt}")
@@ -460,8 +466,8 @@ def format_transit_periods(transit_data: dict[str, Any]) -> str:
     return "\n".join(lines).strip()
 
 
-def _format_date_range(start_str: str, end_str: str) -> str:
-    """Format date range, avoiding repeated month/year. Jan1-4, Jan28-Feb5, Dec25'25-Jan5'26."""
+def _format_date_range(start_str: str, end_str: str, with_year: bool) -> str:
+    """Format date range, avoiding repeated month. Jan1-4, Jan28-Feb5, or with years Dec25'25-Jan5'26."""
     if not start_str or not end_str:
         return ""
     try:
@@ -474,8 +480,7 @@ def _format_date_range(start_str: str, end_str: str) -> str:
         start_year = start.year % 100  # 2025 -> 25
         end_year = end.year % 100
 
-        if start.year == end.year:
-            # Same year - no year needed
+        if not with_year:
             if start_month == end_month:
                 # Same month: Jan1-4
                 return f"{start_month}{start.day}-{end.day}"
@@ -483,23 +488,10 @@ def _format_date_range(start_str: str, end_str: str) -> str:
                 # Different months: Jan28-Feb5
                 return f"{start_month}{start.day}-{end_month}{end.day}"
         else:
-            # Different years: Dec25'25-Jan5'26
+            # Dec25'25-Jan5'26, or Jan25'27-Feb5'27 when the month alone could be misread
             return f"{start_month}{start.day}'{start_year}-{end_month}{end.day}'{end_year}"
     except (ValueError, AttributeError):
         return f"{start_str}-{end_str}"
-
-
-def _spans_multiple_years(start_str: str, end_str: str) -> bool:
-    """Check if date range spans multiple years."""
-    if not start_str or not end_str:
-        return False
-    try:
-        from datetime import date
-        start = date.fromisoformat(start_str)
-        end = date.fromisoformat(end_str)
-        return start.year != end.year
-    except (ValueError, AttributeError):
-        return False
 
 
 def _shorten_aspect(aspect_type: str) -> str:
