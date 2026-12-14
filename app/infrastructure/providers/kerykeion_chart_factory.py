@@ -1,9 +1,9 @@
 """Centralized Kerykeion chart construction with explicit chart-system settings."""
 
-from datetime import date, datetime
+from datetime import date
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from kerykeion import AstrologicalSubjectFactory, EphemerisDataFactory
+from kerykeion import AstrologicalSubjectFactory
 from kerykeion.schemas.models import AstrologicalSubjectModel
 
 from app.config.chart_system import ChartSystemConfig
@@ -34,7 +34,7 @@ POLAR_LATITUDE_LIMIT = 66.0
 
 
 class KerykeionChartFactory:
-    """Create Kerykeion subjects and ephemerides with one canonical chart system."""
+    """Create Kerykeion subjects with one canonical chart system."""
 
     def __init__(self, chart_system: ChartSystemConfig):
         self.chart_system = chart_system
@@ -67,34 +67,6 @@ class KerykeionChartFactory:
         )
         self._assert_chart_system(subject)
         return subject
-
-    def create_ephemeris(
-        self,
-        start_datetime: datetime,
-        end_datetime: datetime,
-        location: BirthData,
-        step_days: int,
-        max_days: int,
-        active_points: list[str],
-    ) -> EphemerisDataFactory:
-        """Create ephemeris data with the canonical chart-system settings."""
-        _validate_timezone(location.timezone)
-        return EphemerisDataFactory(
-            start_datetime=start_datetime,
-            end_datetime=end_datetime,
-            lng=location.longitude,
-            lat=_polar_clamped(location.latitude),
-            tz_str=location.timezone,
-            is_dst=False,
-            step_type="days",
-            step=step_days,
-            zodiac_type=self.chart_system.zodiac_type,
-            sidereal_mode=self.chart_system.sidereal_mode,
-            houses_system_identifier=self.chart_system.house_system_identifier,
-            perspective_type=self.chart_system.perspective_type,
-            max_days=max_days,
-            active_points=active_points,
-        )
 
     def _assert_chart_system(self, subject: AstrologicalSubjectModel) -> None:
         """Fail fast if a subject was built with the wrong chart system."""

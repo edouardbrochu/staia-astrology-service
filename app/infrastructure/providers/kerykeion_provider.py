@@ -6,7 +6,6 @@ from datetime import UTC, date, datetime, timedelta
 from kerykeion import (
     AspectsFactory,
     CompositeSubjectFactory,
-    TransitsTimeRangeFactory,
 )
 from kerykeion.ephemeris_backend import ephe, ephemeris_session
 from kerykeion.settings.config_constants import DISCEPOLO_SCORE_ACTIVE_ASPECTS
@@ -85,6 +84,28 @@ NATAL_PLANET_WEIGHT = {
 ASPECT_WEIGHT = {
     'conjunction': 10, 'opposition': 9, 'square': 8, 'trine': 5, 'sextile': 4
 }
+
+
+class _Sky:
+    """Days in one chart's timezone, sampled at local noon as Kerykeion samples them."""
+
+    def __init__(self, birth_data: BirthData):
+        self.zone = safe_timezone(birth_data.timezone)
+        self.longitude = birth_data.longitude
+
+    def local_noon(self, day: date) -> datetime:
+        """The UTC moment of a day's local noon, with historical local mean time as Kerykeion uses it."""
+        return localize_naive_with_longitude_lmt(
+            datetime(day.year, day.month, day.day, 12), self.zone, longitude=self.longitude, is_dst=False,
+        ).astimezone(UTC)
+
+    def local_day(self, moment: datetime) -> date:
+        """The local day a moment falls on; a day the timezone skipped (Samoa's 2011-12-30) samples the next day's noon."""
+        return utc_to_local_with_longitude_lmt(moment, self.zone, longitude=self.longitude).date()
+
+
+def _julian_day(moment: datetime) -> float:
+    return ephe.julday(moment.year, moment.month, moment.day, moment.hour + moment.minute / 60 + moment.second / 3600)
 
 
 class KerykeionProvider(IAstrologyProvider):
@@ -338,7 +359,7 @@ class KerykeionProvider(IAstrologyProvider):
         end_date: date,
     ) -> TransitPeriodResult:
         """
-        Calculate transit periods with precise timing using Kerykeion's TransitsTimeRangeFactory.
+        Calculate transit periods: each transit's start, peak, and end day.
 
         Args:
             natal_chart: The natal chart to calculate transits for
@@ -358,10 +379,6 @@ class KerykeionProvider(IAstrologyProvider):
             if not natal_subject:
                 raise ChartCalculationException("Natal chart missing provider data")
 
-            # Sample each day at local noon in the chart's timezone (naive datetimes are local)
-            start_dt = datetime(start_date.year, start_date.month, start_date.day, 12, 0)
-            end_dt = datetime(end_date.year, end_date.month, end_date.day, 12, 0)
-
             # Determine step size based on period length
             # Daily for short periods, weekly/monthly for longer
             total_days = (end_date - start_date).days
@@ -372,37 +389,27 @@ class KerykeionProvider(IAstrologyProvider):
             else:
                 step_days = 30  # Monthly for 5+ years
 
-            # Generate ephemeris data
-            ephemeris = self.chart_factory.create_ephemeris(
-                start_datetime=start_dt,
-                end_datetime=end_dt,
-                location=birth_data,
-                step_days=step_days,
-                max_days=15000,
-                active_points=TRANSIT_PLANETS,
-            )
-
-            ephemeris_points = ephemeris.get_ephemeris_data_as_astrological_subjects()
-
-            # Use TransitsTimeRangeFactory to get all aspects
-            transits_factory = TransitsTimeRangeFactory(
-                natal_chart=natal_subject,
-                ephemeris_data_points=ephemeris_points,
-                active_points=TRANSIT_PLANETS,
-                active_aspects=TRANSIT_ASPECTS,
-            )
-
-            result = transits_factory.get_transit_moments()
-
-            # Post-process to extract periods with exact dates
-            # Kerykeion reports each sample in UTC; its day is the local day it was sampled on
-            local_days = {
-                point.iso_formatted_utc_datetime: date.fromisoformat(point.iso_formatted_local_datetime[:10])
-                for point in ephemeris_points
-            }
-            aspects, total_aspects = self._extract_transit_periods(result.transits, start_date, end_date, local_days)
-            sampled_days = sorted(day for day in local_days.values() if start_date <= day <= end_date)
-            followed = self._follow_past_range(aspects, natal_subject, birth_data, sampled_days[0], sampled_days[-1]) if sampled_days else aspects
+            sky = _Sky(birth_data)
+            natal_positions = {name: getattr(natal_subject, name.lower()).abs_pos for name in TRANSIT_PLANETS}
+            chart_system = self.chart_factory.chart_system
+            with ephemeris_session(
+                zodiac_type=chart_system.zodiac_type,
+                sidereal_mode=chart_system.sidereal_mode,
+                perspective_type=chart_system.perspective_type,
+            ) as session_flag:
+                position_flag = session_flag & ~ephe.FLG_SPEED  # speed makes each lookup ~8x slower and isn't needed
+                aspect_timeline, local_days = self._scan_transits(
+                    sky, natal_positions, position_flag, start_date, total_days // step_days + 1, step_days,
+                )
+                aspects, total_aspects = self._extract_transit_periods(aspect_timeline, start_date, end_date, local_days)
+                sampled_days = [day for day in local_days if start_date <= day <= end_date]
+                followed = [
+                    self._follow_aspect(aspect, natal_positions, sky, position_flag, sampled_days[0], sampled_days[-1])
+                    if sampled_days and (aspect.start_date == sampled_days[0] or aspect.end_date == sampled_days[-1])
+                    else aspect
+                    for aspect in aspects
+                ]
+            followed.sort(key=lambda x: x.exact_date)
 
             return TransitPeriodResult(
                 start_date=start_date,
@@ -415,17 +422,55 @@ class KerykeionProvider(IAstrologyProvider):
         except Exception as e:
             raise ChartCalculationException(f"Failed to calculate transit periods: {str(e)}")
 
+    @staticmethod
+    def _scan_transits(
+        sky: _Sky,
+        natal_positions: dict[str, float],
+        position_flag: int,
+        start_date: date,
+        sample_count: int,
+        step_days: int,
+    ) -> tuple[dict[tuple[str, str, str], list[tuple[date, float]]], list[date]]:
+        """
+        Find every transit in orb on each sampled day: key -> list of (local day, orb).
+
+        Each sample is the local noon of a day; only the transiting planets' positions
+        are looked up, not a whole chart, which is about 10x faster than Kerykeion's
+        TransitsTimeRangeFactory and finds the same aspects.
+        Also returns the local day of every sample, in order.
+        """
+        planet_ids = {name: getattr(ephe, name.upper()) for name in TRANSIT_PLANETS}
+        aspect_timeline: dict[tuple[str, str, str], list[tuple[date, float]]] = defaultdict(list)
+        local_days = []
+        for index in range(sample_count):
+            noon = sky.local_noon(start_date + timedelta(days=index * step_days))
+            local_day = sky.local_day(noon)
+            local_days.append(local_day)
+            julian_day = _julian_day(noon)
+            for transit_planet, planet_id in planet_ids.items():
+                position = ephe.calc_ut(julian_day, planet_id, position_flag)[0][0]
+                for natal_planet, natal_position in natal_positions.items():
+                    # Skip outer-to-outer transits (generational, not personal)
+                    if transit_planet in OUTER_PLANETS and natal_planet in OUTER_PLANETS:
+                        continue
+                    distance = abs(ephe.difdeg2n(position, natal_position))
+                    for aspect in TRANSIT_ASPECTS:  # the orbs don't overlap, so at most one matches
+                        orb = abs(distance - ASPECT_ANGLES[aspect['name']])
+                        if orb <= aspect['orb']:
+                            aspect_timeline[(transit_planet, aspect['name'], natal_planet)].append((local_day, orb))
+                            break
+        return aspect_timeline, local_days
+
     def _extract_transit_periods(
         self,
-        transits: list,
+        aspect_timeline: dict[tuple[str, str, str], list[tuple[date, float]]],
         start_date: date,
         end_date: date,
-        local_days: dict[str, date],
+        local_days: list[date],
     ) -> tuple[list[TransitAspect], int]:
         """
-        Extract transit periods from raw Kerykeion transit data.
+        Group each transit's sampled days into continuous periods and find exact dates.
 
-        Groups daily aspect data into continuous periods and finds exact dates.
         A transit that comes back later (the Sun squares a planet in May and again
         in November) is a separate period each time.
         Applies relevance scoring to limit output to ~3K chars regardless of period length.
@@ -433,33 +478,17 @@ class KerykeionProvider(IAstrologyProvider):
         """
         total_days = (end_date - start_date).days + 1
 
-        # Track aspects across time: key -> list of (date, orb) tuples
-        aspect_timeline: dict[str, list[tuple[date, float]]] = defaultdict(list)
-
-        for transit in transits:
-            transit_date = local_days[transit.date]
-            if not start_date <= transit_date <= end_date:
-                continue  # a local day the timezone skipped (Samoa's 2011-12-30) lands outside the range
-
-            for asp in transit.aspects:
-                transit_planet = asp.p1_name
-                natal_planet = asp.p2_name
-
-                # Skip outer-to-outer transits (generational, not personal)
-                if transit_planet in OUTER_PLANETS and natal_planet in OUTER_PLANETS:
-                    continue
-
-                key = f"{transit_planet}|{asp.aspect}|{natal_planet}"
-                aspect_timeline[key].append((transit_date, abs(asp.orbit)))
-
         # Convert timeline to TransitAspect objects with scoring
         scored_aspects: list[tuple[float, TransitAspect]] = []
 
         # A pass ends when a sample is missed; counted in samples, so a day the timezone skipped doesn't split one
-        sample_index = {day: index for index, day in enumerate(sorted(set(local_days.values())))}
-        passes: list[tuple[str, list[tuple[date, float]]]] = []
+        sample_index = {day: index for index, day in enumerate(sorted(set(local_days)))}
+        passes: list[tuple[tuple[str, str, str], list[tuple[date, float]]]] = []
         for key, timeline in aspect_timeline.items():
-            timeline.sort(key=lambda x: x[0])
+            # a local day the timezone skipped (Samoa's 2011-12-30) lands outside the range
+            timeline = sorted((entry for entry in timeline if start_date <= entry[0] <= end_date), key=lambda x: x[0])
+            if not timeline:
+                continue
             run = [timeline[0]]
             for entry in timeline[1:]:
                 if sample_index[entry[0]] - sample_index[run[-1][0]] > 1:
@@ -468,11 +497,7 @@ class KerykeionProvider(IAstrologyProvider):
                 run.append(entry)
             passes.append((key, run))
 
-        for key, timeline in passes:
-            parts = key.split('|')
-            transit_planet = parts[0]
-            aspect_type = parts[1]
-            natal_planet = parts[2]
+        for (transit_planet, aspect_type, natal_planet), timeline in passes:
 
             # Find exact date (minimum orb)
             min_orb_entry = min(timeline, key=lambda x: x[1])
@@ -516,74 +541,37 @@ class KerykeionProvider(IAstrologyProvider):
 
         return top_aspects, len(scored_aspects)
 
-    def _follow_past_range(
-        self,
-        aspects: list[TransitAspect],
-        natal_subject,
-        birth_data: BirthData,
+    @staticmethod
+    def _follow_aspect(
+        aspect: TransitAspect,
+        natal_positions: dict[str, float],
+        sky: _Sky,
+        position_flag: int,
         first_day: date,
         last_day: date,
-    ) -> list[TransitAspect]:
+    ) -> TransitAspect:
         """
         Give a transit still in orb on the range's first or last sampled day its real start, end and peak.
 
         Without this a transit still building on the last day reported that day as its
         peak, and the model read the range's edge as the day it hits.
-        Only the one planet's position is looked up for each day past the range, not a
-        whole chart, so following every edge transit costs a few milliseconds.
         Days past the range are checked one by one, even when the range is sampled weekly
         or monthly, so the dates are exact to the day.
         """
-        chart_system = self.chart_factory.chart_system
-        with ephemeris_session(
-            zodiac_type=chart_system.zodiac_type,
-            sidereal_mode=chart_system.sidereal_mode,
-            perspective_type=chart_system.perspective_type,
-        ) as session_flag:
-            position_flag = session_flag & ~ephe.FLG_SPEED  # speed makes each lookup ~8x slower and isn't needed
-            followed = [
-                self._follow_aspect(aspect, natal_subject, birth_data, position_flag, first_day, last_day)
-                if aspect.start_date == first_day or aspect.end_date == last_day
-                else aspect
-                for aspect in aspects
-            ]
-        followed.sort(key=lambda x: x.exact_date)
-        return followed
-
-    @staticmethod
-    def _follow_aspect(
-        aspect: TransitAspect,
-        natal_subject,
-        birth_data: BirthData,
-        position_flag: int,
-        first_day: date,
-        last_day: date,
-    ) -> TransitAspect:
-        """Follow one transit past whichever edge of the range it touches."""
         planet_id = getattr(ephe, aspect.transit_planet.upper())
-        natal_position = getattr(natal_subject, aspect.natal_planet.lower()).abs_pos
+        natal_position = natal_positions[aspect.natal_planet]
         angle = ASPECT_ANGLES[aspect.aspect_type]
-        chart_zone = safe_timezone(birth_data.timezone)
-
-        def local_noon(day: date) -> datetime:
-            # The moment Kerykeion samples for a day inside the range
-            return localize_naive_with_longitude_lmt(
-                datetime(day.year, day.month, day.day, 12), chart_zone, longitude=birth_data.longitude, is_dst=False,
-            ).astimezone(UTC)
-
-        def sampled_day(day: date) -> date:
-            # A day the timezone skipped (Samoa's 2011-12-30) samples the next day's noon
-            return utc_to_local_with_longitude_lmt(local_noon(day), chart_zone, longitude=birth_data.longitude).date()
 
         def orb(day: date) -> float:
-            noon = local_noon(day)
-            julian_day = ephe.julday(noon.year, noon.month, noon.day, noon.hour + noon.minute / 60 + noon.second / 3600)
-            position = ephe.calc_ut(julian_day, planet_id, position_flag)[0][0]
-            return abs(abs((position - natal_position + 180) % 360 - 180) - angle)
+            position = ephe.calc_ut(_julian_day(sky.local_noon(day)), planet_id, position_flag)[0][0]
+            return abs(abs(ephe.difdeg2n(position, natal_position)) - angle)
+
+        def sampled_day(day: date) -> date:
+            return sky.local_day(sky.local_noon(day))
 
         start, end = aspect.start_date, aspect.end_date
         peak, peak_orb = aspect.exact_date, orb(aspect.exact_date)
-        walk = {"orb": orb, "local_noon": local_noon, "max_orb": TRANSIT_ORBS[aspect.aspect_type], "daily_motion": MAX_DAILY_MOTION[aspect.transit_planet]}
+        walk = {"orb": orb, "local_noon": sky.local_noon, "max_orb": TRANSIT_ORBS[aspect.aspect_type], "daily_motion": MAX_DAILY_MOTION[aspect.transit_planet]}
         if start == first_day:
             start, peak, peak_orb = KerykeionProvider._walk_until_out_of_orb(edge=first_day, direction=-1, peak=peak, peak_orb=peak_orb, **walk)
         if end == last_day:

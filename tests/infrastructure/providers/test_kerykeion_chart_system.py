@@ -1,6 +1,5 @@
 """Tests for the canonical chart-system configuration."""
 
-from datetime import datetime
 from unittest.mock import Mock, patch
 
 import pytest
@@ -149,25 +148,6 @@ def test_subject_factory_uses_standard_time_for_ambiguous_local_time():
         )
 
     assert create_subject.call_args.kwargs["is_dst"] is False
-
-
-def test_ephemeris_factory_disables_dst_inference():
-    factory = KerykeionChartFactory(chart_system=DEFAULT_CHART_SYSTEM)
-
-    with patch(
-        "app.infrastructure.providers.kerykeion_chart_factory.EphemerisDataFactory",
-        return_value=Mock(),
-    ) as create_ephemeris:
-        factory.create_ephemeris(
-            start_datetime=datetime(2000, 1, 1),
-            end_datetime=datetime(2000, 1, 3),
-            location=_birth_data(),
-            step_days=1,
-            max_days=10,
-            active_points=["Sun"],
-        )
-
-    assert create_ephemeris.call_args.kwargs["is_dst"] is False
 
 
 def test_vedic_whole_sign_chart_is_sidereal_lahiri_with_nakshatras():

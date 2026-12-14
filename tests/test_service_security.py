@@ -27,6 +27,9 @@ class FakeRuntime:
         self.calls: list[tuple[str, dict, str]] = []
         self.shutdown_called = False
 
+    async def start(self) -> None:
+        pass
+
     async def run(self, task_name: str, payload: dict, route_name: str):
         self.calls.append((task_name, payload, route_name))
         return "profile"

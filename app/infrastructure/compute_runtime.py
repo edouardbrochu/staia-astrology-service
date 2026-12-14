@@ -46,6 +46,21 @@ def _get_worker_services(chart_system: ChartSystemRequest) -> dict[str, Any]:
     return _WORKER_SERVICES[key]
 
 
+_STARTUP_BARRIER: Any = None
+_WORKER_START_TIMEOUT_SECONDS = 60  # the deploy health check's own limit
+
+
+def _load_worker(startup_barrier: Any) -> None:
+    """Runs in each worker before its first task; importing this module for it loads Kerykeion."""
+    global _STARTUP_BARRIER
+    _STARTUP_BARRIER = startup_barrier
+
+
+def _wait_for_every_worker() -> None:
+    """Hold this worker until every worker runs one of these, so each has loaded Kerykeion."""
+    _STARTUP_BARRIER.wait(timeout=_WORKER_START_TIMEOUT_SECONDS)  # a worker that never starts fails startup, not hangs it
+
+
 def _run_compute_task(task_name: str, payload: dict[str, Any], enqueued_at: float) -> dict[str, Any]:
     """Execute a serializable astrology task inside the shared worker pool."""
     started_at = time.time()
@@ -113,10 +128,26 @@ class AstrologyComputeRuntime:
 
     def __init__(self, max_workers: int) -> None:
         self.max_workers = max_workers
+        mp_context = multiprocessing.get_context("spawn")
         self._executor = ProcessPoolExecutor(
             max_workers=max_workers,
-            mp_context=multiprocessing.get_context("spawn"),
+            mp_context=mp_context,
+            initializer=_load_worker,
+            initargs=(mp_context.Barrier(max_workers),),
         )
+
+    async def start(self) -> None:
+        """
+        Start every worker and wait until each has loaded Kerykeion.
+
+        The pool starts a worker only when a task finds none free, and loading
+        Kerykeion took a new worker 1-2 s in production, so tasks after each deploy
+        waited that long. Startup waits instead, before /health answers. With no
+        worker free, each of these tasks starts a worker, and each holds its worker
+        until all are running, so no ready worker can take another's.
+        """
+        loop = asyncio.get_running_loop()
+        await asyncio.gather(*[loop.run_in_executor(self._executor, _wait_for_every_worker) for _ in range(self.max_workers)])
 
     async def run(self, task_name: str, payload: dict[str, Any], route_name: str) -> Any:
         """Execute a task and log queue, execution, and total duration."""

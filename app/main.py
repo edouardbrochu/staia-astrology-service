@@ -91,6 +91,7 @@ def _create_lifespan(service_settings: Settings):
         sentry_sdk.set_tag("service_role", SERVICE_ROLE)
         app.state.astrology_compute_runtime = create_compute_runtime(service_settings)
         try:
+            await app.state.astrology_compute_runtime.start()
             logger.info("%s runtime started successfully", SERVICE_ROLE)
             yield
         finally:

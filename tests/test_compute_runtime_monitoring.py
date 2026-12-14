@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
+import multiprocessing
 from types import SimpleNamespace
 
 from app.infrastructure.compute_runtime import AstrologyComputeRuntime
@@ -13,10 +15,10 @@ def _patch_process_pool(monkeypatch) -> dict[str, object]:
 
     def fake_get_context(method: str):
         created["method"] = method
-        return SimpleNamespace(name=method)
+        return SimpleNamespace(name=method, Barrier=lambda parties: None)
 
     class FakeProcessPoolExecutor:
-        def __init__(self, *, max_workers: int, mp_context) -> None:
+        def __init__(self, *, max_workers: int, mp_context, initializer, initargs) -> None:
             created["max_workers"] = max_workers
             created["mp_context"] = mp_context
 
@@ -36,7 +38,7 @@ def test_runtime_uses_spawned_process_pool(monkeypatch) -> None:
 
     assert created["method"] == "spawn"
     assert created["max_workers"] == 3
-    assert created["mp_context"] == SimpleNamespace(name="spawn")
+    assert created["mp_context"].name == "spawn"
     assert created["shutdown_wait"] is True
 
 
@@ -67,3 +69,16 @@ def test_compute_pressure_is_logged_not_sent_to_sentry(monkeypatch, caplog) -> N
         "Astrology compute slow task route=/api/v1/astrology/profile/placements task=placements "
         "queue_wait_ms=100.0 execution_ms=4100.0 total_ms=4200.0 compute_pool_size=2",
     ]
+
+
+def test_start_returns_once_every_worker_is_running() -> None:
+    async def workers_after_start() -> int:
+        runtime = AstrologyComputeRuntime(max_workers=2)
+        try:
+            await runtime.start()
+            return len(multiprocessing.active_children())
+        finally:
+            runtime.shutdown()
+
+    # Without start(), the pool would start its first worker only when the first request came in.
+    assert asyncio.run(workers_after_start()) == 2

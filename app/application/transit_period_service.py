@@ -17,7 +17,7 @@ class TransitPeriodService:
     """
     Application service for generating transit data over a date range.
 
-    Uses Kerykeion's TransitsTimeRangeFactory for precise timing of transit periods.
+    Finds each transit's start, peak, and end day over the range.
     """
 
     def __init__(self, provider: IAstrologyProvider):

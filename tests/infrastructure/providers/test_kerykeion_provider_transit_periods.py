@@ -131,3 +131,37 @@ def test_a_long_range_says_weaker_transits_were_left_out():
 
     assert re.search(r"^Strongest 60 of \d{3} shown; the rest still occur \(shorter range lists more\)\.$", half_year, re.M)
     assert "Strongest" not in week
+
+
+NEW_YORK = {"year": 1990, "month": 6, "day": 15, "hour": 14, "minute": 30, "latitude": 40.71, "longitude": -74.0, "timezone": "America/New_York"}
+
+
+def _new_york(start: str, end: str, chart_system: dict) -> dict:
+    outcome = _run_compute_task("transit_period", {**NEW_YORK, "start_date": start, "end_date": end, "chart_system": chart_system}, time.time())
+    assert outcome["ok"], outcome
+    return outcome["result"]
+
+
+def test_vedic_transits_use_sidereal_positions_for_both_charts():
+    month = _new_york("2026-12-01", "2026-12-31", {"zodiac": "vedic", "house_system": "whole_sign"})["text"].splitlines()
+
+    assert month[0] == "CHART_SYSTEM: vedic_sidereal_lahiri_whole_sign"
+    assert {"Mercury opp Mercury: Dec5-15 peak Dec10", "Venus conj Pluto: Dec15-31 peak Dec23"} <= set(month)
+
+
+def test_long_ranges_are_sampled_weekly_then_monthly_from_the_first_day():
+    def chart_transit(result: dict, transit_planet: str, aspect: str, natal_planet: str) -> dict:
+        return next(t for t in result["chart"]["transits"] if (t["transit_planet"], t["aspect"], t["natal_planet"]) == (transit_planet, aspect, natal_planet))
+
+    weekly = _new_york("2027-01-01", "2028-06-30", CHART_SYSTEM)
+    monthly = _new_york("2026-01-01", "2033-12-31", CHART_SYSTEM)
+
+    # The app chart keeps the range's view, so its dates are sample days: Jan 1 plus whole weeks, or plus 30 days.
+    assert chart_transit(weekly, "saturn", "square", "uranus") == {
+        "transit_planet": "saturn", "aspect": "square", "natal_planet": "uranus",
+        "start_date": "2027-01-01", "end_date": "2027-03-05", "exact_date": "2027-01-01", "exact_orb": 0.2,
+    }
+    assert chart_transit(monthly, "jupiter", "conjunction", "jupiter") == {
+        "transit_planet": "jupiter", "aspect": "conjunction", "natal_planet": "jupiter",
+        "start_date": "2026-01-01", "end_date": "2026-05-01", "exact_date": "2026-04-01", "exact_orb": 0.12,
+    }

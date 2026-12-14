@@ -71,6 +71,10 @@ class FakeRuntime:
         self.results = results
         self.calls: list[tuple[str, dict, str]] = []
         self.shutdown_called = False
+        self.started = False
+
+    async def start(self) -> None:
+        self.started = True
 
     async def run(self, task_name: str, payload: dict, route_name: str):
         self.calls.append((task_name, payload, route_name))
@@ -127,6 +131,7 @@ def test_lifespan_sets_astrology_service_role(monkeypatch):
 
     with TestClient(app):
         assert app.state.service_role == "astrology-service"
+        assert fake_runtime.started is True  # workers load before the app serves
 
     assert fake_runtime.shutdown_called is True
 
