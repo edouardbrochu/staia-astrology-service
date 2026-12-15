@@ -28,9 +28,9 @@ async def get_profile(
     Returns word-based compact format with:
     - PLANETS: Sun in Aries 15 deg (H1)
     - HOUSES: 1st House: Aries
-    - NATAL ASPECTS: conjunction: Sun+Mercury (one line per kind, strongest first)
+    - Natal: 1 Sun conj* Mercury (closest first, * closest of kind)
     - CURRENT TRANSITS: Sun in Capricorn 25 deg, North Node in Aquarius 15 deg
-    - TRANSIT ASPECTS TO NATAL (transit-natal): opposition: Mars/Sun
+    - Transit / natal: 1 Mars opp* Sun
 
     Note: Uses CORE preset configuration (11 bodies, 4 points, 12 houses, 4° orbs).
     """

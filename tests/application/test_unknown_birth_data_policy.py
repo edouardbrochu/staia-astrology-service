@@ -12,9 +12,10 @@ from app.domain.models import (
     Transit,
     TransitPeriodResult,
 )
+from app.domain.ports import IAstrologyProvider
 
 
-class FakeProvider:
+class FakeProvider(IAstrologyProvider):
     def __init__(self):
         self.chart_calls: list[BirthData] = []
 
@@ -151,7 +152,31 @@ def test_safe_unknown_birth_data_adds_synastry_caution_without_filtering_content
         "some time-sensitive synastry may be less precise."
     )
     assert "COMPATIBILITY:" in text
-    assert "SYNASTRY ASPECTS" in text
+    assert "the user / Maya synastry · closest first" in text
+
+
+def test_synastry_keeps_slashes_in_profile_names():
+    text = RelationshipService(provider=FakeProvider()).synastry_tool_result(
+        BirthData(year=1990, month=1, day=1, birth_time_known=False),
+        BirthData(year=1991, month=1, day=1),
+        person1_label="Alex / work",
+        person2_label="Alex work",
+    )["text"]
+
+    assert 'birth time for "Alex / work" is unknown' in text
+    assert '"Alex / work" / Alex work synastry' in text
+
+
+def test_synastry_disambiguates_identical_names_in_the_heading_and_caution():
+    text = RelationshipService(provider=FakeProvider()).synastry_tool_result(
+        BirthData(year=1990, month=1, day=1),
+        BirthData(year=1991, month=1, day=1, birth_time_known=False),
+        person1_label="Sam",
+        person2_label="Sam",
+    )["text"]
+
+    assert "birth time for Person2 is unknown" in text
+    assert "Person1 / Person2 synastry · closest first (* closest of kind)\n1 Sun tri* Moon" in text
 
 
 def test_safe_unknown_birth_data_adds_transit_caution_without_filtering_content():

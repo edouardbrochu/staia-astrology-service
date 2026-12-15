@@ -49,7 +49,12 @@ def test_format_natal_chart_surfaces_current_transit_points():
             "points": {},
             "houses": {},
         },
-        "aspects": {},
+        "aspects": {
+            "transits_to_natal": [
+                {"p1_name": "Mars", "p2_name": "Jupiter", "aspect": "sextile", "orbit": 0.62},
+                {"p1_name": "Jupiter", "p2_name": "Mars", "aspect": "sextile", "orbit": -0.39},
+            ],
+        },
         "transits": {
             "date": "2025-01-15",
             "planets": {
@@ -75,6 +80,7 @@ def test_format_natal_chart_surfaces_current_transit_points():
 
     result = format_natal_chart(chart_data)
 
+    assert "Transit / natal · closest first (* closest of kind)\n1 Jupiter sxt* Mars\n2 Mars sxt Jupiter" in result
     assert "CURRENT TRANSITS" in result
     assert "Chiron in Tau 10°" in result
     assert "Midheaven in Can 8°" in result
@@ -82,7 +88,7 @@ def test_format_natal_chart_surfaces_current_transit_points():
     assert "South Node in Leo 15° (Rx)" in result
 
 
-def test_format_aspects_groups_by_kind_strongest_first_without_orbs():
+def test_aspects_rank_across_kinds_and_mark_the_first_of_each_kind():
     result = format_aspects(
         [
             {"p1_name": "Sun", "p2_name": "Saturn", "aspect": "square", "orbit": 2.4},
@@ -91,14 +97,16 @@ def test_format_aspects_groups_by_kind_strongest_first_without_orbs():
             {"p1_name": "Pluto", "p2_name": "Sun", "aspect": "square", "orbit": -0.0},
             {"p1_name": "Mars", "p2_name": "Jupiter", "aspect": "conjunction", "orbit": -0.3},
         ],
-        "NATAL ASPECTS",
+        "Natal",
     )
 
     assert result == [
-        "NATAL ASPECTS, strongest first in each kind",
-        "conjunction: Mars+Jupiter, Moon+Venus",
-        "opposition: North Node/Midheaven",
-        "square: Pluto/Sun, Sun/Saturn",
+        "Natal · closest first (* closest of kind)",
+        "1 Pluto sq* Sun",
+        "2 Mars conj* Jupiter",
+        "3 NN opp* MC",
+        "4 Moon conj Venus",
+        "5 Sun sq Saturn",
     ]
 
 

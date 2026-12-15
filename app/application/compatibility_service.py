@@ -1,5 +1,7 @@
 """Relationship application service - orchestrates synastry and composite calculations."""
 
+import json
+
 from app.application.chart_payloads import composite_wheel_chart, synastry_threads_chart
 from app.application.unknown_birth_data_policy import (
     has_unknown_birth_data,
@@ -83,7 +85,11 @@ class RelationshipService:
             for the app}
         """
         synastry_data = self.analyze_synastry(person1_data, person2_data)
-        text = format_synastry(synastry_data)
+        person1_label = _synastry_label(person1_label, "Person1")
+        person2_label = _synastry_label(person2_label, "Person2")
+        if person1_label.casefold() == person2_label.casefold():
+            person1_label, person2_label = "Person1", "Person2"
+        text = format_synastry(synastry_data, person1_label, person2_label)
         affected = _affected_people(person1_data, person1_label, person2_data, person2_label)
         if affected:
             text = prepend_note_after_chart_system(text, synastry_caution_note(affected))
@@ -120,6 +126,12 @@ class RelationshipService:
         composite = self.provider.calculate_composite(chart1, chart2)
         composite_data = composite.model_dump()
         return {"text": format_composite_chart(composite_data), "chart": composite_wheel_chart(composite_data)}
+
+
+def _synastry_label(label: str | None, fallback: str) -> str:
+    name = " ".join((label or "").split()) or fallback
+    # Quote names containing the owner separator so both names stay recognizable.
+    return json.dumps(name, ensure_ascii=False) if "/" in name else name
 
 
 def _affected_people(

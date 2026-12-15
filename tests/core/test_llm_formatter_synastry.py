@@ -97,7 +97,7 @@ class TestFormatSynastryWithScore:
 
         result = format_synastry(synastry_data)
 
-        assert "SYNASTRY ASPECTS (Person1-Person2), strongest first in each kind\nconjunction: Sun+Moon" in result
+        assert "Person1 / Person2 synastry · closest first (* closest of kind)\n1 Sun conj* Moon" in result
         assert "COMPATIBILITY" not in result
 
     def test_format_synastry_works_with_none_score(self):
@@ -113,11 +113,11 @@ class TestFormatSynastryWithScore:
 
         result = format_synastry(synastry_data)
 
-        assert "SYNASTRY ASPECTS" in result
+        assert "Person1 / Person2 synastry" in result
         assert "COMPATIBILITY" not in result
 
     def test_format_synastry_score_appears_before_aspects(self):
-        """COMPATIBILITY appears before SYNASTRY ASPECTS."""
+        """COMPATIBILITY appears before Person1 / Person2 synastry."""
         synastry_data = {
             "synastry": {
                 "aspects": [
@@ -133,9 +133,9 @@ class TestFormatSynastryWithScore:
         result = format_synastry(synastry_data)
 
         score_pos = result.find("COMPATIBILITY")
-        aspects_pos = result.find("SYNASTRY ASPECTS")
+        aspects_pos = result.find("Person1 / Person2 synastry")
 
-        assert score_pos < aspects_pos, "COMPATIBILITY should appear before SYNASTRY ASPECTS"
+        assert score_pos < aspects_pos, "COMPATIBILITY should appear before Person1 / Person2 synastry"
 
     def test_format_synastry_high_score_shows_high_percentage(self):
         """High score (24) shows 89% (sqrt curve)."""

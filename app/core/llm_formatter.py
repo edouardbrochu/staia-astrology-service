@@ -3,7 +3,7 @@
 This module provides compact, word-based formatting for astrological data
 to reduce token usage when passing to LLMs (~80% reduction).
 
-Output style: "Sun in Aries 15 deg (H1, Rx)", "conjunction: Sun+Moon, Mars+Pluto"
+Output style: "Sun in Aries 15 deg (H1, Rx)", "1 Sun conj* Moon"
 """
 
 import math
@@ -12,7 +12,14 @@ from typing import Any
 # Essential fields to keep when simplifying data
 ESSENTIAL_PLANET_FIELDS = {"name", "sign", "position", "house", "nakshatra", "retrograde"}
 ESSENTIAL_ASPECT_FIELDS = {"p1_name", "p2_name", "aspect", "orbit"}
-MAJOR_ASPECTS = ("conjunction", "opposition", "square", "trine", "sextile")
+ASPECT_CODES = {
+    "conjunction": "conj",
+    "opposition": "opp",
+    "square": "sq",
+    "trine": "tri",
+    "sextile": "sxt",
+}
+ASPECT_POINT_NAMES = {"Ascendant": "Asc", "Midheaven": "MC", "North Node": "NN", "South Node": "SN"}
 
 # Bodies to exclude (redundant opposites and secondary points)
 EXCLUDED_BODIES = {
@@ -112,7 +119,7 @@ def filter_aspects(aspects: list[dict], filter_generational: bool = True) -> lis
         p2 = _normalize_body_key(aspect.get("p2_name", ""))
 
         # Skip non-major aspects
-        if aspect_name not in MAJOR_ASPECTS:
+        if aspect_name not in ASPECT_CODES:
             continue
 
         # Skip if either body is in excluded list
@@ -188,30 +195,22 @@ def format_planet(planet: dict[str, Any]) -> str:
     return f"{name} in {sign} {pos_str}{suffix}"
 
 
+def _aspect_body(name: str) -> str:
+    label = _format_body_name(name)
+    return ASPECT_POINT_NAMES.get(label, label)
+
+
 def format_aspects(aspects: list[dict[str, Any]], title: str) -> list[str]:
-    """Format aspects as one line per kind, strongest (smallest orb) first.
-
-    Conjunction pairs join with "+", every other kind with "/", and no orb is
-    printed: given "square ... (orb 0.0)", DeepSeek V4.1 told users one planet
-    sits exactly on the other. See docs/astrology-runtime.md.
-
-    Args:
-        aspects: Filtered aspect dictionaries with p1_name, p2_name, aspect, orbit
-        title: Section title, with the pair order when the two sides differ
-
-    Returns:
-        Lines like "conjunction: Sun+Moon, Mars+Pluto" under the title
-    """
-    lines = [f"{title}, strongest first in each kind"]
-    for kind in MAJOR_ASPECTS:
-        separator = "+" if kind == "conjunction" else "/"
-        pairs = [
-            f"{_format_body_name(aspect.get('p1_name', 'Unknown'))}{separator}{_format_body_name(aspect.get('p2_name', 'Unknown'))}"
-            for aspect in sorted(aspects, key=lambda aspect: abs(aspect.get("orbit", 0)))
-            if aspect.get("aspect", "").lower() == kind
-        ]
-        if pairs:
-            lines.append(f"{kind}: {', '.join(pairs)}")
+    """Rank filtered contacts by absolute orb, preserving the two owners' order."""
+    lines = [f"{title} · closest first (* closest of kind)"]
+    seen = set()
+    for rank, aspect in enumerate(sorted(aspects, key=lambda a: abs(a["orbit"])), start=1):
+        kind = aspect["aspect"].lower()
+        marker = "" if kind in seen else "*"
+        seen.add(kind)
+        left = _aspect_body(aspect["p1_name"])
+        right = _aspect_body(aspect["p2_name"])
+        lines.append(f"{rank} {left} {ASPECT_CODES[kind]}{marker} {right}")
     return lines
 
 
@@ -287,7 +286,7 @@ def _format_natal_sections(chart_data: dict[str, Any]) -> list[str]:
     return _format_chart_sections(
         chart_data.get("natal_chart", {}),
         chart_data.get("aspects", {}).get("natal", []),
-        aspects_title="NATAL ASPECTS",
+        aspects_title="Natal",
     )
 
 
@@ -352,7 +351,7 @@ def _format_transit_to_natal_aspects(chart_data: dict[str, Any]) -> list[str]:
         # Don't filter generational - transiting Pluto to natal Neptune IS personal
         filtered = filter_aspects(transit_aspects, filter_generational=False)
         if filtered:
-            lines.extend(format_aspects(filtered, "TRANSIT ASPECTS TO NATAL (transit-natal)"))
+            lines.extend(format_aspects(filtered, "Transit / natal"))
             lines.append("")
     return lines
 
@@ -450,7 +449,7 @@ def format_transit_periods(transit_data: dict[str, Any]) -> str:
         exact_date = aspect.get("exact_date", "")
 
         # Shorten aspect names
-        aspect_short = _shorten_aspect(aspect_type)
+        aspect_short = ASPECT_CODES.get(aspect_type.lower(), aspect_type)
 
         # A month without a year must mean one year: the line's and the whole range's.
         # A transit followed past the range can otherwise read as the same month a year off.
@@ -492,18 +491,6 @@ def _format_date_range(start_str: str, end_str: str, with_year: bool) -> str:
             return f"{start_month}{start.day}'{start_year}-{end_month}{end.day}'{end_year}"
     except (ValueError, AttributeError):
         return f"{start_str}-{end_str}"
-
-
-def _shorten_aspect(aspect_type: str) -> str:
-    """Shorten aspect name for compact output."""
-    shortcuts = {
-        "conjunction": "conj",
-        "opposition": "opp",
-        "square": "sq",
-        "trine": "tri",
-        "sextile": "sxt",
-    }
-    return shortcuts.get(aspect_type.lower(), aspect_type)
 
 
 def _format_compact_date(date_str: str, include_year: bool = False) -> str:
@@ -549,11 +536,15 @@ def score_to_percentage(score: int) -> int:
     return min(100, round(math.sqrt(score / 30) * 100))
 
 
-def format_synastry(synastry_data: dict[str, Any]) -> str:
+def format_synastry(
+    synastry_data: dict[str, Any], person1: str = "Person1", person2: str = "Person2",
+) -> str:
     """Format synastry data as LLM-optimized text.
 
     Args:
         synastry_data: Synastry data with cross-chart aspects and optional relationship_score
+        person1: Label for the left body
+        person2: Label for the right body
 
     Returns:
         Multi-line formatted text block
@@ -574,7 +565,7 @@ def format_synastry(synastry_data: dict[str, Any]) -> str:
 
     # Don't filter generational - Person1's Pluto to Person2's Neptune IS personal
     filtered = filter_aspects(aspects, filter_generational=False)
-    lines.extend(format_aspects(filtered, "SYNASTRY ASPECTS (Person1-Person2)"))
+    lines.extend(format_aspects(filtered, f"{person1} / {person2} synastry"))
 
     return "\n".join(lines)
 
@@ -594,7 +585,7 @@ def format_composite_chart(composite_data: dict[str, Any]) -> str:
         _format_chart_sections(
             composite_data,
             composite_data.get("aspects", []),
-            aspects_title="COMPOSITE ASPECTS",
+            aspects_title="Composite",
         )
     )
     return "\n".join(lines).strip()

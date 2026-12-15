@@ -133,10 +133,10 @@ class RelationshipRequest(BaseModel):
     person2: BirthData = Field(..., description="Birth data for second person")
     person1_label: str | None = Field(
         None,
-        description="LLM-facing label for first person precision notes",
+        description="LLM-facing label for first person in synastry and precision notes",
     )
     person2_label: str | None = Field(
         None,
-        description="LLM-facing label for second person precision notes",
+        description="LLM-facing label for second person in synastry and precision notes",
     )
     chart_system: ChartSystemRequest = Field(..., description="Zodiac and house system to calculate with")

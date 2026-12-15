@@ -159,5 +159,5 @@ class TestRelationshipServiceComposite:
         lines = text.splitlines()
         assert lines[0] == "CHART_SYSTEM: western_tropical_placidus"
         assert "NOTE:" not in text
-        for heading in ("COMPOSITE CHART", "PLANETS", "POINTS", "HOUSES", "COMPOSITE ASPECTS, strongest first in each kind"):
+        for heading in ("COMPOSITE CHART", "PLANETS", "POINTS", "HOUSES", "Composite · closest first (* closest of kind)"):
             assert heading in lines

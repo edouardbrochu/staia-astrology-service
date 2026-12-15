@@ -28,23 +28,21 @@ def _result(task: str, payload: dict) -> dict:
     return outcome["result"]
 
 
-def _aspect_pair(aspect) -> str:
-    separator = "+" if aspect.aspect == "conjunction" else "/"
-    return f"{aspect.planet1.title()}{separator}{aspect.planet2.title()}"
+def _aspect_rows(text: str, title: str) -> set[str]:
+    section = text.split(f"{title} · closest first (* closest of kind)\n", 1)[1].split("\n\n", 1)[0]
+    return {line.split(" ", 1)[1].replace("*", "") for line in section.splitlines()}
 
 
-def _aspect_line(text: str, title: str, kind: str) -> list[str]:
-    """Pairs the model reads for one aspect kind in one section."""
-    section = text.split(f"{title}, strongest first in each kind\n", 1)[1].split("\n\n", 1)[0]
-    line = next(line for line in section.splitlines() if line.startswith(f"{kind}: "))
-    return line.removeprefix(f"{kind}: ").split(", ")
+def _aspect_row(aspect) -> str:
+    codes = {"conjunction": "conj", "opposition": "opp", "trine": "tri", "square": "sq", "sextile": "sxt"}
+    return f"{aspect.planet1.title()} {codes[aspect.aspect]} {aspect.planet2.title()}"
 
 
 def test_lookup_profile_chart_is_the_natal_wheel():
     result = LookupProfileResult.model_validate(_result("lookup_profile", {**ME, "chart_system": CHART_SYSTEM}))
 
     chart = result.chart
-    assert chart is not None
+    assert isinstance(chart, NatalWheelChart)
     assert result.text.startswith("CHART_SYSTEM: western_tropical_placidus")
     assert [planet.name for planet in chart.planets] == list(CHART_PLANETS)
     sun = next(planet for planet in chart.planets if planet.name == "sun")
@@ -55,7 +53,7 @@ def test_lookup_profile_chart_is_the_natal_wheel():
     assert chart.aspects
     for aspect in chart.aspects:
         assert aspect.planet1 in CHART_PLANETS and aspect.planet2 in CHART_PLANETS and aspect.aspect in CHART_ASPECTS
-        assert _aspect_pair(aspect) in _aspect_line(result.text, "NATAL ASPECTS", aspect.aspect)
+        assert _aspect_row(aspect) in _aspect_rows(result.text, "Natal")
 
 
 def test_lookup_profile_without_birth_time_draws_signs_only():
@@ -69,6 +67,7 @@ def test_lookup_profile_without_birth_time_draws_signs_only():
     assert (signs["sun"], signs["moon"]) == (["leo"], ["aquarius"])
     # The Moon went from Sagittarius into Capricorn that day: both on the wheel,
     # neither in the text the model reads.
+    assert isinstance(moon_turns.chart, NatalSignsChart)
     turning = {planet.name: planet.signs for planet in moon_turns.chart.planets}
     assert turning["moon"] == ["sagittarius", "capricorn"]
     assert "Moon in" not in moon_turns.text
@@ -92,10 +91,17 @@ def test_transit_period_chart_lists_planet_transits_with_their_windows():
 
 def test_synastry_chart_has_the_score_and_planet_aspects():
     result = SynastryResult.model_validate(
-        _result("synastry", {"person1": ME, "person2": SAM, "chart_system": CHART_SYSTEM})
+        _result("synastry", {
+            "person1": ME, "person2": SAM, "person1_label": "Jo", "person2_label": "Sam", "chart_system": CHART_SYSTEM,
+        })
     )
 
     assert "COMPATIBILITY: 73%" in result.text
+    assert "Mars tri Saturn" in _aspect_rows(result.text, "Jo / Sam synastry")
+    reverse = _result("synastry", {
+        "person1": SAM, "person2": ME, "person1_label": "Sam", "person2_label": "Jo", "chart_system": CHART_SYSTEM,
+    })
+    assert "Saturn tri Mars" in _aspect_rows(reverse["text"], "Sam / Jo synastry")
     assert result.chart.score == 73
     for aspect in result.chart.aspects:
         assert aspect.person1_planet in CHART_PLANETS and aspect.person2_planet in CHART_PLANETS
@@ -119,7 +125,7 @@ def test_composite_chart_is_a_wheel_of_the_midpoints():
     assert venus.longitude == 98.11  # 8° Cancer
     assert chart.ascendant == chart.house_cusps[0] == 17.35
     for aspect in chart.aspects:
-        assert _aspect_pair(aspect) in _aspect_line(result.text, "COMPOSITE ASPECTS", aspect.aspect)
+        assert _aspect_row(aspect) in _aspect_rows(result.text, "Composite")
 
 
 def test_composite_without_a_birth_time_draws_signs_only():
